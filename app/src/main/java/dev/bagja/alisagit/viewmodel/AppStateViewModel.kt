@@ -12,9 +12,13 @@ import dev.bagja.alisagit.data.model.*
 import dev.bagja.alisagit.data.repository.GitHubRepository
 import dev.bagja.alisagit.ui.components.OperationProgressState
 import dev.bagja.alisagit.ui.components.ProgressMath
+import dev.bagja.alisagit.util.FastLogProcessor
 import dev.bagja.alisagit.util.FolderSizeSummary
 import dev.bagja.alisagit.util.IncomingShareBatchResult
 import dev.bagja.alisagit.util.IncomingShareHelper
+import dev.bagja.alisagit.util.IncrementalSyncOutcome
+import dev.bagja.alisagit.util.IndexedLogDocument
+import dev.bagja.alisagit.util.LogTxtDownloadScope
 import dev.bagja.alisagit.util.PublicDownloadsHelper
 import dev.bagja.alisagit.util.RepoTreeUtils
 import dev.bagja.alisagit.util.UploadGarbageFilter
@@ -111,7 +115,8 @@ data class WorkflowsUiState(
     val isLoading: Boolean = false,
     val isAutoPolling: Boolean = false,
     val operationProgress: OperationProgressState = OperationProgressState(),
-    val hasInitialized: Boolean = false
+    val hasInitialized: Boolean = false,
+    val syncStatusNote: String? = null
 )
 
 data class CiCdMonitorUiState(
@@ -121,10 +126,13 @@ data class CiCdMonitorUiState(
     val isLoadingRuns: Boolean = false,
     val isAutoPolling: Boolean = false,
     val hasInitialized: Boolean = false,
+    val syncStatusNote: String? = null,
     val selectedRun: WorkflowRun? = null,
     val jobs: List<WorkflowJob> = emptyList(),
     val selectedJobId: Long? = null,
     val rawJobLog: String = "",
+    val indexedJobLog: IndexedLogDocument = IndexedLogDocument(),
+    val isIndexingJobLog: Boolean = false,
     val isLoadingJobs: Boolean = false,
     val isLoadingJobLog: Boolean = false,
     val artifacts: List<WorkflowArtifact> = emptyList(),
@@ -141,21 +149,31 @@ data class DashboardUiState(
     val repos: List<GitHubRepo> = emptyList(),
     val isLoading: Boolean = false,
     val operationProgress: OperationProgressState = OperationProgressState(),
-    val hasInitialized: Boolean = false
+    val hasInitialized: Boolean = false,
+    val syncStatusNote: String? = null
 )
 
 data class RepoSyncSummary(
     val totalCount: Int = 0,
     val newRepoNames: List<String> = emptyList(),
-    val previousCount: Int = 0
+    val previousCount: Int = 0,
+    val syncOutcome: IncrementalSyncOutcome = IncrementalSyncOutcome.FULL_LOADED,
+    val fetchedCount: Int = 0,
+    val updatedCount: Int = 0
 ) {
     fun buildToastMessage(defaultPrefix: String = "Daftar repositori diperbarui"): String {
-        return if (newRepoNames.isNotEmpty()) {
-            val preview = newRepoNames.take(3).joinToString(", ")
-            val extra = if (newRepoNames.size > 3) " +${newRepoNames.size - 3} lainnya" else ""
-            "✨ ${newRepoNames.size} repo baru terdeteksi: $preview$extra"
-        } else {
-            "$defaultPrefix ($totalCount repo, belum ada repo baru)"
+        return when {
+            newRepoNames.isNotEmpty() -> {
+                val preview = newRepoNames.take(3).joinToString(", ")
+                val extra = if (newRepoNames.size > 3) " +${newRepoNames.size - 3} lainnya" else ""
+                "✨ ${newRepoNames.size} repo baru terdeteksi: $preview$extra"
+            }
+            syncOutcome == IncrementalSyncOutcome.NOT_MODIFIED_304 ->
+                "✓ Tersinkron ($totalCount repo · 304 Tidak ada perubahan)"
+            syncOutcome == IncrementalSyncOutcome.DELTA_MERGED ->
+                "⚡ Delta refresh: $fetchedCount dicek ($updatedCount diperbarui) · total $totalCount repo"
+            else ->
+                "$defaultPrefix ($totalCount repo, belum ada repo baru)"
         }
     }
 }
@@ -526,27 +544,40 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
     fun refreshDashboard(onError: (String) -> Unit = {}, onSuccess: () -> Unit = {}) {
         lastScreenAutoRefreshAt["dashboard"] = System.currentTimeMillis()
         viewModelScope.launch {
+            val cached = repository.getCachedRepositoriesSnapshot()
+            val cfg = repository.dbHelper.configState.value
+            val pctLabel = if (cfg.enableSmartIncrementalRefresh && cfg.enableRefreshPercentLimit && cached.isNotEmpty()) {
+                "Memeriksa delta ${cfg.refreshLoadPercent}% repositori..."
+            } else {
+                "Memuat repositori GitHub..."
+            }
             _dashboardState.update {
                 it.copy(
+                    repos = if (it.repos.isEmpty() && cached.isNotEmpty()) cached else it.repos,
                     isLoading = true,
-                    operationProgress = OperationProgressState(true, "Memuat repositori GitHub...", 25)
+                    operationProgress = OperationProgressState(true, pctLabel, 25)
                 )
             }
-            repository.getRepositories().fold(
-                onSuccess = { list ->
-                    _dashboardState.update {
-                        it.copy(
-                            operationProgress = OperationProgressState(true, "Menghitung metrik & rate limit...", 78)
-                        )
-                    }
-                    repository.fetchRateLimit()
+            val rateDeferred = async { repository.fetchRateLimit() }
+            val reposResult = repository.getRepositoriesIncremental(forceFull = false)
+            rateDeferred.await()
+
+            reposResult.fold(
+                onSuccess = { syncRes ->
+                    val list = syncRes.items
                     resolvePreferredRepo(list, _activeGlobalRepo.value)
+                    val note = when (syncRes.outcome) {
+                        IncrementalSyncOutcome.NOT_MODIFIED_304 -> "Tersinkron · 304 Tidak ada perubahan"
+                        IncrementalSyncOutcome.DELTA_MERGED -> "Delta ${syncRes.fetchedCount} teratas dicek (${syncRes.updatedOrNewCount} berubah)"
+                        IncrementalSyncOutcome.FULL_LOADED -> "Dimuat (${list.size} repo)"
+                    }
                     _dashboardState.update {
                         it.copy(
                             repos = list,
                             isLoading = false,
                             operationProgress = OperationProgressState(),
-                            hasInitialized = true
+                            hasInitialized = true,
+                            syncStatusNote = note
                         )
                     }
                     onSuccess()
@@ -581,19 +612,31 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun rescanAllRepositoriesWithSummary(
+        forceFull: Boolean = false,
         onProgress: (String, Int) -> Unit = { _, _ -> },
         onDone: (RepoSyncSummary?, String?) -> Unit = { _, _ -> }
     ) {
         viewModelScope.launch {
             val previousFullNames = collectKnownRepoFullNames()
-            val initMsg = "Memindai ulang repositori GitHub..."
+            val cfgBefore = repository.dbHelper.configState.value
+            val initMsg = if (!forceFull && cfgBefore.enableSmartIncrementalRefresh && cfgBefore.enableRefreshPercentLimit && previousFullNames.isNotEmpty()) {
+                "Menyinkronkan delta (${cfgBefore.refreshLoadPercent}%)..."
+            } else {
+                "Memindai ulang repositori GitHub..."
+            }
             _isRefreshingRepos.value = true
             _dashboardState.update {
-                it.copy(isLoading = true, operationProgress = OperationProgressState(true, initMsg, 20))
+                it.copy(isLoading = true, operationProgress = OperationProgressState(true, initMsg, 22))
             }
             onProgress(initMsg, 20)
-            repository.getRepositories().fold(
-                onSuccess = { list ->
+
+            val rateDeferred = async { repository.fetchRateLimit() }
+            val reposResult = repository.getRepositoriesIncremental(forceFull = forceFull)
+            rateDeferred.await()
+
+            reposResult.fold(
+                onSuccess = { syncRes ->
+                    val list = syncRes.items
                     lastRepoListAutoRefreshAt = System.currentTimeMillis()
                     val cfg = repository.dbHelper.configState.value
                     val globalResolved = resolvePreferredRepo(list, _activeGlobalRepo.value)
@@ -605,17 +648,26 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
                     val summary = RepoSyncSummary(
                         totalCount = list.size,
                         newRepoNames = newRepos,
-                        previousCount = previousFullNames.size
+                        previousCount = previousFullNames.size,
+                        syncOutcome = syncRes.outcome,
+                        fetchedCount = syncRes.fetchedCount,
+                        updatedCount = syncRes.updatedOrNewCount
                     )
                     val syncMsg = "Menyinkronkan ${list.size} repositori ke seluruh tab..."
+                    val note = when (syncRes.outcome) {
+                        IncrementalSyncOutcome.NOT_MODIFIED_304 -> "Tersinkron · 304 Tidak ada perubahan"
+                        IncrementalSyncOutcome.DELTA_MERGED -> "Delta ${syncRes.fetchedCount} dicek · ${syncRes.updatedOrNewCount} berubah"
+                        IncrementalSyncOutcome.FULL_LOADED -> "Dimuat (${list.size} repo)"
+                    }
                     _dashboardState.update {
                         it.copy(
                             repos = list,
-                            operationProgress = OperationProgressState(true, syncMsg, 68, "${list.size} repositori"),
-                            hasInitialized = true
+                            operationProgress = OperationProgressState(true, syncMsg, 72, note),
+                            hasInitialized = true,
+                            syncStatusNote = note
                         )
                     }
-                    onProgress(syncMsg, 68)
+                    onProgress(syncMsg, 72)
                     _explorerState.update { st ->
                         val kept = if (cfg.enableGlobalRepoSync) globalResolved else resolvePreferredRepo(list, st.selectedRepo)
                         st.copy(
@@ -650,8 +702,6 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
                         val kept = if (cfg.enableGlobalRepoSync) globalResolved else resolvePreferredRepo(list, st.selectedRepo)
                         st.copy(repos = list, selectedRepo = kept, hasInitialized = true)
                     }
-                    onProgress("Memeriksa rate limit API...", 88)
-                    repository.fetchRateLimit()
                     onProgress("Sinkronisasi selesai!", 100)
                     _dashboardState.update {
                         it.copy(isLoading = false, operationProgress = OperationProgressState())
@@ -2172,8 +2222,13 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
             }
             onProgress("Menyegarkan daftar repositori...", 18)
 
-            repository.getRepositories().fold(
-                onSuccess = { list ->
+            val rateDeferred = async { repository.fetchRateLimit() }
+            val reposResult = repository.getRepositoriesIncremental(forceFull = false)
+            rateDeferred.await()
+
+            reposResult.fold(
+                onSuccess = { syncRes ->
+                    val list = syncRes.items
                     lastRepoListAutoRefreshAt = System.currentTimeMillis()
                     val cfg = repository.dbHelper.configState.value
                     val globalResolved = resolvePreferredRepo(list, _activeGlobalRepo.value)
@@ -2185,7 +2240,10 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
                     val summary = RepoSyncSummary(
                         totalCount = list.size,
                         newRepoNames = newRepos,
-                        previousCount = previousFullNames.size
+                        previousCount = previousFullNames.size,
+                        syncOutcome = syncRes.outcome,
+                        fetchedCount = syncRes.fetchedCount,
+                        updatedCount = syncRes.updatedOrNewCount
                     )
 
                     val prevSelected = _cicdState.value.selectedRepo
@@ -2237,12 +2295,19 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
 
                     if (target != null) {
                         val owner = target.fullName.substringBefore('/')
-                        repository.getWorkflowRuns(owner, target.name).fold(
-                            onSuccess = { runs ->
+                        repository.getWorkflowRunsIncremental(owner, target.name, forceFull = false).fold(
+                            onSuccess = { runsRes ->
+                                val runs = runsRes.items
+                                val note = when (runsRes.outcome) {
+                                    IncrementalSyncOutcome.NOT_MODIFIED_304 -> "Runs tersinkron · 304 Tidak ada perubahan"
+                                    IncrementalSyncOutcome.DELTA_MERGED -> "Delta ${runsRes.fetchedCount} run dicek (${runsRes.updatedOrNewCount} berubah)"
+                                    IncrementalSyncOutcome.FULL_LOADED -> "Dimuat (${runs.size} runs)"
+                                }
                                 _cicdState.update {
                                     it.copy(
                                         runs = runs,
                                         isLoadingRuns = false,
+                                        syncStatusNote = note,
                                         operationProgress = OperationProgressState()
                                     )
                                 }
@@ -2287,13 +2352,24 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
             _cicdState.update {
                 it.copy(
                     isLoadingRuns = true,
-                    operationProgress = OperationProgressState(true, "Memuat riwayat GitHub Actions...", 38)
+                    operationProgress = OperationProgressState(true, "Menyinkronkan riwayat GitHub Actions...", 38)
                 )
             }
-            repository.getWorkflowRuns(owner, repo.name).fold(
-                onSuccess = { runs ->
+            repository.getWorkflowRunsIncremental(owner, repo.name, forceFull = false).fold(
+                onSuccess = { runsRes ->
+                    val runs = runsRes.items
+                    val note = when (runsRes.outcome) {
+                        IncrementalSyncOutcome.NOT_MODIFIED_304 -> "Runs tersinkron · 304 Tidak ada perubahan"
+                        IncrementalSyncOutcome.DELTA_MERGED -> "Delta ${runsRes.fetchedCount} run dicek (${runsRes.updatedOrNewCount} berubah)"
+                        IncrementalSyncOutcome.FULL_LOADED -> "Dimuat (${runs.size} runs)"
+                    }
                     _cicdState.update {
-                        it.copy(runs = runs, isLoadingRuns = false, operationProgress = OperationProgressState())
+                        it.copy(
+                            runs = runs,
+                            isLoadingRuns = false,
+                            syncStatusNote = note,
+                            operationProgress = OperationProgressState()
+                        )
                     }
                     evaluateCiCdPolling(runs)
                     onSuccess()
@@ -2450,6 +2526,8 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
                 jobs = emptyList(),
                 selectedJobId = null,
                 rawJobLog = "",
+                indexedJobLog = IndexedLogDocument(),
+                isIndexingJobLog = false,
                 artifacts = emptyList(),
                 extractedArtifactFiles = emptyList(),
                 extractedFromArtifactName = null,
@@ -2482,7 +2560,7 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun loadCiCdJobLog(jobId: Long, onError: (String) -> Unit = {}) {
+    fun loadCiCdJobLog(jobId: Long, forceReload: Boolean = false, onError: (String) -> Unit = {}) {
         val repo = _cicdState.value.selectedRepo ?: return
         val owner = repo.fullName.substringBefore('/')
         viewModelScope.launch {
@@ -2490,25 +2568,70 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
                 it.copy(
                     selectedJobId = jobId,
                     isLoadingJobLog = true,
-                    operationProgress = OperationProgressState(true, "Mengambil log job #$jobId...", 70)
+                    isIndexingJobLog = false,
+                    operationProgress = OperationProgressState(true, "Mengambil log job #$jobId...", 55)
                 )
             }
-            repository.getJobLogs(owner, repo.name, jobId).fold(
+            repository.getJobLogs(owner, repo.name, jobId, forceReload = forceReload).fold(
                 onSuccess = { text ->
                     _cicdState.update {
-                        it.copy(rawJobLog = text, isLoadingJobLog = false, operationProgress = OperationProgressState())
+                        it.copy(
+                            rawJobLog = text,
+                            isLoadingJobLog = false,
+                            isIndexingJobLog = true,
+                            operationProgress = OperationProgressState(true, "Mengindeks baris error di latar belakang...", 85)
+                        )
+                    }
+                    val indexed = FastLogProcessor.parseAndIndex(text)
+                    _cicdState.update {
+                        it.copy(
+                            indexedJobLog = indexed,
+                            isIndexingJobLog = false,
+                            operationProgress = OperationProgressState()
+                        )
                     }
                 },
                 onFailure = { err ->
+                    val msg = "Gagal mengambil log job #$jobId: ${err.localizedMessage}"
+                    val indexed = FastLogProcessor.parseAndIndex(msg)
                     _cicdState.update {
                         it.copy(
-                            rawJobLog = "Gagal mengambil log job #$jobId: ${err.localizedMessage}",
+                            rawJobLog = msg,
+                            indexedJobLog = indexed,
                             isLoadingJobLog = false,
+                            isIndexingJobLog = false,
                             operationProgress = OperationProgressState()
                         )
                     }
                     onError(err.localizedMessage ?: "Gagal memuat log job")
                 }
+            )
+        }
+    }
+
+    fun exportLogToTxt(
+        repoFullName: String,
+        buildName: String,
+        runId: Long?,
+        jobName: String?,
+        rawLog: String,
+        indexedDoc: IndexedLogDocument,
+        scope: LogTxtDownloadScope,
+        onError: (String) -> Unit,
+        onSuccess: (record: DownloadRecord, publicPath: String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.saveExportedLogTxt(
+                repoFullName = repoFullName,
+                buildName = buildName,
+                runId = runId,
+                jobName = jobName,
+                rawLog = rawLog,
+                indexedDoc = indexedDoc,
+                scope = scope
+            ).fold(
+                onSuccess = { (rec, pubPath) -> onSuccess(rec, pubPath) },
+                onFailure = { err -> onError(err.localizedMessage ?: "Gagal menyimpan file log .txt") }
             )
         }
     }

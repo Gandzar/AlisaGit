@@ -363,6 +363,19 @@ fun SettingsCredentialsScreen(
                 )
             }
 
+            // 1C. Incremental Data Refresh (1-100%), Fast Logs & Auto .txt Export Customization
+            AccelerationAndLogSettingsCards(
+                configState = configState,
+                sampleRepoFullName = activeGlobalRepo?.fullName ?: configState.lastSelectedRepoFullName.ifBlank { null },
+                onUpdateConfig = { transform ->
+                    if (appViewModel != null) {
+                        appViewModel.updateRepoSyncPreferences(transform)
+                    } else {
+                        updateConfigImmediate(transform)
+                    }
+                }
+            )
+
             // 2. Master Feature Control Toggles (10 Safety Switches)
             SettingsSectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

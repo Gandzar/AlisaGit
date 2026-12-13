@@ -49,4 +49,53 @@ class RepoSyncConfigBackupTest {
 
         assertEquals(120, parsed.repoAutoRefreshCooldownSec)
     }
+
+    @Test
+    fun exportAndMergePreservesAccelerationPercentAndLogTxtSettings() {
+        val original = AppConfigEntity(
+            enableSmartIncrementalRefresh = false,
+            enableRefreshPercentLimit = true,
+            refreshLoadPercent = 42,
+            enableFastVirtualizedLogs = false,
+            enableErrorFirstLogSummary = true,
+            enableLogTxtDownload = false,
+            confirmLogTxtTwoPart = false,
+            logTxtIncludeRepoName = false,
+            logTxtIncludeBuildName = true,
+            logTxtDefaultErrorOnly = false
+        )
+
+        val json = ConfigBackupManager.exportToJson(original, emptyList())
+        val parsed = ConfigBackupManager.parseBackupJson(json).getOrThrow()
+
+        assertFalse(parsed.enableSmartIncrementalRefresh)
+        assertTrue(parsed.enableRefreshPercentLimit)
+        assertEquals(42, parsed.refreshLoadPercent)
+        assertFalse(parsed.enableFastVirtualizedLogs)
+        assertTrue(parsed.enableErrorFirstLogSummary)
+        assertFalse(parsed.enableLogTxtDownload)
+        assertFalse(parsed.confirmLogTxtTwoPart)
+        assertFalse(parsed.logTxtIncludeRepoName)
+        assertTrue(parsed.logTxtIncludeBuildName)
+        assertFalse(parsed.logTxtDefaultErrorOnly)
+
+        val merged = ConfigBackupManager.mergeBackupIntoConfig(AppConfigEntity(), parsed)
+        assertEquals(42, merged.refreshLoadPercent)
+        assertFalse(merged.confirmLogTxtTwoPart)
+        assertFalse(merged.logTxtIncludeRepoName)
+        assertFalse(merged.logTxtDefaultErrorOnly)
+    }
+
+    @Test
+    fun parseClampsRefreshLoadPercentToOneThroughHundred() {
+        val tooLow = ConfigBackupManager.parseBackupJson(
+            ConfigBackupManager.exportToJson(AppConfigEntity(refreshLoadPercent = -5), emptyList())
+        ).getOrThrow()
+        val tooHigh = ConfigBackupManager.parseBackupJson(
+            ConfigBackupManager.exportToJson(AppConfigEntity(refreshLoadPercent = 250), emptyList())
+        ).getOrThrow()
+
+        assertEquals(1, tooLow.refreshLoadPercent)
+        assertEquals(100, tooHigh.refreshLoadPercent)
+    }
 }

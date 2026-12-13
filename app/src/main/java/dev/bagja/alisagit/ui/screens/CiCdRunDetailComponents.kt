@@ -24,12 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -37,6 +33,8 @@ import androidx.compose.ui.window.DialogProperties
 import dev.bagja.alisagit.data.model.*
 import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.theme.*
+import dev.bagja.alisagit.util.FastLogProcessor
+import dev.bagja.alisagit.util.IndexedLogDocument
 import dev.bagja.alisagit.util.PublicDownloadsHelper
 import dev.bagja.alisagit.util.ZipExtractor
 import dev.bagja.alisagit.viewmodel.AppStateViewModel
@@ -373,10 +371,9 @@ internal fun CiCdRunDetailDialog(
     val scope = rememberCoroutineScope()
     val toastController = LocalToastController.current
     val state by appViewModel.cicdState.collectAsState()
+    val configState by appViewModel.repository.dbHelper.configState.collectAsState()
 
     var detailTab by remember { mutableIntStateOf(0) } // 0: Jobs & Steps, 1: Error Logs, 2: Artifacts & Files
-    var onlyErrorsFilter by remember { mutableStateOf(false) }
-    var logSearchQuery by remember { mutableStateOf("") }
     var previewTextFile by remember { mutableStateOf<Pair<ExtractedArtifactFile, String>?>(null) }
     var pendingSafFile by remember { mutableStateOf<Pair<String, File>?>(null) } // (displayName, localFile)
     var pendingSafExtractedMeta by remember { mutableStateOf<ExtractedArtifactFile?>(null) }
@@ -674,81 +671,37 @@ internal fun CiCdRunDetailDialog(
                     }
 
                     1 -> {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedTextField(
-                                    value = logSearchQuery,
-                                    onValueChange = { logSearchQuery = it },
-                                    placeholder = { Text("Cari di log job...", fontSize = 11.sp) },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(tokens.smallCornerRadius),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                FilterChip(
-                                    selected = onlyErrorsFilter,
-                                    onClick = { onlyErrorsFilter = !onlyErrorsFilter },
-                                    label = { Text("Error Saja", fontSize = 10.sp) }
-                                )
-                                IconButton(onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("Gradle Job Logs", state.rawJobLog))
-                                    toastController.showSuccess("Log job disalin ke clipboard!")
-                                }) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = "Salin Log", tint = palette.dark)
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            val displayText = remember(state.rawJobLog, onlyErrorsFilter, logSearchQuery) {
-                                var lines = state.rawJobLog.lines()
-                                if (onlyErrorsFilter) {
-                                    lines = lines.filter { isGradleErrorLine(it) }
-                                }
-                                if (logSearchQuery.isNotBlank()) {
-                                    lines = lines.filter { it.contains(logSearchQuery, ignoreCase = true) }
-                                }
-                                lines.joinToString("\n").ifBlank {
-                                    if (onlyErrorsFilter) "Tidak ditemukan baris error Gradle pada log ini."
-                                    else "Belum ada log yang dimuat."
-                                }
-                            }
-
-                            val highlighted = remember(displayText) { highlightGradleLogLines(displayText) }
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f)
-                                    .background(Color(0xFF14181F), RoundedCornerShape(tokens.smallCornerRadius))
-                                    .padding(12.dp)
-                            ) {
-                                if (state.isLoadingJobLog) {
-                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        InlineLinearProgressBar(
-                                            stageLabel = state.operationProgress.stageLabel.ifBlank { "Mengunduh log job..." },
-                                            percent = state.operationProgress.percent.takeIf { it > 0 } ?: 50,
-                                            detailText = state.operationProgress.detailText
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        text = highlighted,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.sp,
-                                        lineHeight = 16.sp,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .verticalScroll(rememberScrollState())
-                                            .horizontalScroll(rememberScrollState())
-                                    )
-                                }
-                            }
+                        val activeJobName = remember(state.jobs, state.selectedJobId) {
+                            state.jobs.find { it.id == state.selectedJobId }?.name
                         }
+                        val effectiveBuildName = run.name ?: "Workflow Run #${run.id}"
+                        VirtualizedLogViewer(
+                            rawLog = state.rawJobLog,
+                            indexedDoc = state.indexedJobLog,
+                            isLoading = state.isLoadingJobLog,
+                            isIndexing = state.isIndexingJobLog,
+                            loadingLabel = state.operationProgress.stageLabel.ifBlank { "Mengunduh log job..." },
+                            loadingPercent = state.operationProgress.percent.takeIf { it > 0 } ?: 50,
+                            configState = configState,
+                            repoFullName = "$owner/$repoName",
+                            buildName = effectiveBuildName,
+                            runId = run.id,
+                            jobName = activeJobName,
+                            onExportLogTxt = { exportScope, onErr, onOk ->
+                                appViewModel.exportLogToTxt(
+                                    repoFullName = "$owner/$repoName",
+                                    buildName = effectiveBuildName,
+                                    runId = run.id,
+                                    jobName = activeJobName,
+                                    rawLog = state.rawJobLog,
+                                    indexedDoc = state.indexedJobLog,
+                                    scope = exportScope,
+                                    onError = onErr,
+                                    onSuccess = onOk
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
 
                     2 -> {
@@ -1034,39 +987,47 @@ internal fun CiCdRunDetailDialog(
         }
     }
 
-    // Extracted Log / Text Reader Dialog with Gradle Error Highlights + Copy
+    // Extracted Log / Text Reader Dialog using fast VirtualizedLogViewer + Unduh TXT
     if (previewTextFile != null) {
         val (fileMeta, contentText) = previewTextFile!!
+        val indexedPreview by produceState(initialValue = IndexedLogDocument(), key1 = contentText) {
+            value = FastLogProcessor.parseAndIndex(contentText)
+        }
         AlertDialog(
             onDismissRequest = { previewTextFile = null },
             title = {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(fileMeta.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.dark, modifier = Modifier.weight(1f), maxLines = 1)
-                    IconButton(onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText(fileMeta.name, contentText))
-                        toastController.showSuccess("Isi ${fileMeta.name} disalin!")
-                    }) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Salin Teks", tint = palette.dark)
-                    }
-                }
+                Text(fileMeta.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.dark, maxLines = 1)
             },
             text = {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 180.dp, max = 380.dp)
-                        .background(Color(0xFF14181F), RoundedCornerShape(tokens.smallCornerRadius))
-                        .padding(10.dp)
+                        .height(380.dp)
                 ) {
-                    Text(
-                        text = remember(contentText) { highlightGradleLogLines(contentText) },
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
-                        modifier = Modifier
-                            .verticalScroll(rememberScrollState())
-                            .horizontalScroll(rememberScrollState())
+                    VirtualizedLogViewer(
+                        rawLog = contentText,
+                        indexedDoc = indexedPreview,
+                        isLoading = false,
+                        isIndexing = contentText.isNotBlank() && indexedPreview.totalLines == 0,
+                        configState = configState,
+                        repoFullName = "$owner/$repoName",
+                        buildName = run.name ?: "Build #${run.id}",
+                        runId = run.id,
+                        jobName = fileMeta.name,
+                        onExportLogTxt = { exportScope, onErr, onOk ->
+                            appViewModel.exportLogToTxt(
+                                repoFullName = "$owner/$repoName",
+                                buildName = run.name ?: "Build #${run.id}",
+                                runId = run.id,
+                                jobName = fileMeta.name,
+                                rawLog = contentText,
+                                indexedDoc = indexedPreview,
+                                scope = exportScope,
+                                onError = onErr,
+                                onSuccess = onOk
+                            )
+                        },
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             },
@@ -1081,46 +1042,6 @@ internal fun CiCdRunDetailDialog(
             shape = RoundedCornerShape(tokens.cardCornerRadius),
             containerColor = palette.cardBg
         )
-    }
-}
-
-private fun isGradleErrorLine(line: String): Boolean {
-    return line.contains("FAILURE:", ignoreCase = true) ||
-        line.contains("Execution failed", ignoreCase = true) ||
-        line.contains("Exception", ignoreCase = false) ||
-        line.contains("e: ", ignoreCase = false) ||
-        line.contains("ERROR:", ignoreCase = true) ||
-        line.contains("* What went wrong:", ignoreCase = true)
-}
-
-private fun highlightGradleLogLines(raw: String): AnnotatedString {
-    return buildAnnotatedString {
-        val lines = raw.split("\n")
-        lines.forEachIndexed { idx, line ->
-            when {
-                line.contains("FAILURE:", true) || line.contains("Execution failed", true) || line.contains("* What went wrong:", true) -> {
-                    withStyle(SpanStyle(color = Color(0xFFFF6B6B), fontWeight = FontWeight.Bold)) {
-                        append(line)
-                    }
-                }
-                line.contains("e: ") || line.contains("Exception") || line.contains("ERROR:", true) -> {
-                    withStyle(SpanStyle(color = Color(0xFFFBBF24), fontWeight = FontWeight.SemiBold)) {
-                        append(line)
-                    }
-                }
-                line.contains("BUILD SUCCESSFUL", true) -> {
-                    withStyle(SpanStyle(color = Color(0xFF4ADE80), fontWeight = FontWeight.Bold)) {
-                        append(line)
-                    }
-                }
-                else -> {
-                    withStyle(SpanStyle(color = Color(0xFFF3F4F6))) {
-                        append(line)
-                    }
-                }
-            }
-            if (idx < lines.size - 1) append("\n")
-        }
     }
 }
 

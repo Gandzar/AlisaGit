@@ -4,10 +4,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
@@ -44,7 +45,6 @@ fun DashboardScreen(
 ) {
     val repository = appViewModel.repository
     val context = LocalContext.current
-    val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
     val toastController = LocalToastController.current
 
@@ -68,7 +68,7 @@ fun DashboardScreen(
     var showRepoSyncCustomize by remember { mutableStateOf(false) }
 
     fun manualRefreshRepos() {
-        appViewModel.rescanAllRepositoriesWithSummary { summary, err ->
+        appViewModel.rescanAllRepositoriesWithSummary(forceFull = false) { summary, err ->
             if (err == null) {
                 toastController.showSuccess(
                     summary?.buildToastMessage("Dashboard diperbarui")
@@ -84,64 +84,92 @@ fun DashboardScreen(
         appViewModel.ensureDashboardInitialized()
     }
 
-    Column(
+    val publicCount = remember(repos) { repos.count { !it.isPrivate } }
+    val privateCount = remember(repos) { repos.count { it.isPrivate } }
+    val filteredRepos = remember(repos, repoSearchQuery, repoPrivacyFilter) {
+        val q = repoSearchQuery.trim()
+        repos.filter { repo ->
+            val matchesPrivacy = when (repoPrivacyFilter) {
+                "PUBLIC" -> !repo.isPrivate
+                "PRIVATE" -> repo.isPrivate
+                else -> true
+            }
+            val matchesQuery = q.isEmpty() ||
+                repo.name.contains(q, ignoreCase = true) ||
+                repo.fullName.contains(q, ignoreCase = true) ||
+                (repo.description?.contains(q, ignoreCase = true) == true)
+            matchesPrivacy && matchesQuery
+        }
+    }
+
+    LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .background(if (tokens.isGlass) Color.Transparent else palette.cream)
-            .verticalScroll(scrollState)
-            .padding(
-                start = if (tokens.isCompact) 14.dp else 20.dp,
-                end = if (tokens.isCompact) 14.dp else 20.dp,
-                top = if (tokens.isCompact) 12.dp else 16.dp,
-                bottom = 48.dp
-            )
-            .testTag("dashboard_screen")
+            .testTag("dashboard_screen"),
+        contentPadding = PaddingValues(
+            start = if (tokens.isCompact) 14.dp else 20.dp,
+            end = if (tokens.isCompact) 14.dp else 20.dp,
+            top = if (tokens.isCompact) 12.dp else 16.dp,
+            bottom = 48.dp
+        )
     ) {
         // Workspace greeting with Manual Refresh Control
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "ALISAGIT WORKSPACE ⚡",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.rose,
-                    letterSpacing = 1.6.sp
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Welcome back, ${currentUser?.name ?: currentUser?.login ?: "Developer"}.",
-                    fontFamily = FontFamily.SansSerif,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 24.sp,
-                    lineHeight = 30.sp,
-                    color = palette.dark
+        item(key = "dash_header") {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ALISAGIT WORKSPACE ⚡",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.rose,
+                            letterSpacing = 1.6.sp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Welcome back, ${currentUser?.name ?: currentUser?.login ?: "Developer"}.",
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 24.sp,
+                            lineHeight = 30.sp,
+                            color = palette.dark
+                        )
+                    }
+                    RefreshIconButton(
+                        isRefreshing = isLoadingRepos,
+                        contentDescription = "Refresh Dashboard",
+                        onClick = { manualRefreshRepos() },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("refresh_dashboard_header_btn")
+                    )
+                }
+                ThinHighlightText("BY KRUZENLAB - GANDZAR DEVELOPER · Cloud Git Engine siap digunakan.")
+                if (!dashState.syncStatusNote.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    ThinHighlightBadge(
+                        text = dashState.syncStatusNote!!,
+                        badgeColor = palette.rose
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OperationProgressCard(
+                    progress = dashState.operationProgress,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                    testTagName = "dashboard_operation_progress_card"
                 )
             }
-            RefreshIconButton(
-                isRefreshing = isLoadingRepos,
-                contentDescription = "Refresh Dashboard",
-                onClick = { manualRefreshRepos() },
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("refresh_dashboard_header_btn")
-            )
         }
-        ThinHighlightText("BY KRUZENLAB - GANDZAR DEVELOPER · Cloud Git Engine siap digunakan.")
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        OperationProgressCard(
-            progress = dashState.operationProgress,
-            modifier = Modifier.padding(bottom = 10.dp),
-            testTagName = "dashboard_operation_progress_card"
-        )
 
         // Quick Upload Queue Card when staged files exist (from Share/Open With or manual staging)
         if (stagedFiles.isNotEmpty()) {
+            item(key = "dash_quick_upload") {
             val totalStagedBytes = remember(stagedFiles) { stagedFiles.sumOf { it.size } }
             val previewNames = remember(stagedFiles) {
                 stagedFiles.take(3).joinToString(", ") { it.path.substringAfterLast('/') } +
@@ -218,10 +246,13 @@ fun DashboardScreen(
                     }
                 }
             }
+            }
         }
 
         // Account status card with live rate limit
-        Surface(
+        item(key = "dash_account_and_metrics") {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Surface(
             shape = RoundedCornerShape(20.dp),
             border = BorderStroke(1.dp, palette.border),
             color = palette.cardBg,
@@ -441,9 +472,13 @@ fun DashboardScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(18.dp))
+            }
+        }
 
         // Repositories List with Gandakan Repo, Scan Ulang, Upstream Sync & Safe Deletion
+        item(key = "dash_repo_controls") {
+            Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -475,8 +510,9 @@ fun DashboardScreen(
 
                 IconButton(
                     onClick = {
-                        toastController.showProgress("Memindai ulang repositori...", 15)
+                        toastController.showProgress("Memindai ulang seluruh repositori...", 15)
                         appViewModel.rescanAllRepositoriesWithSummary(
+                            forceFull = true,
                             onProgress = { s, p -> toastController.showProgress(s, p) }
                         ) { summary, err ->
                             if (err == null) {
@@ -580,74 +616,73 @@ fun DashboardScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        val publicCount = remember(repos) { repos.count { !it.isPrivate } }
-        val privateCount = remember(repos) { repos.count { it.isPrivate } }
+                ListSearchAndFilterBar(
+                    searchQuery = repoSearchQuery,
+                    onSearchQueryChange = { repoSearchQuery = it },
+                    searchPlaceholder = "🔍 Cari nama atau deskripsi repositori...",
+                    filterOptions = listOf(
+                        "ALL" to "Semua (${repos.size})",
+                        "PUBLIC" to "Publik ($publicCount)",
+                        "PRIVATE" to "Privat ($privateCount)"
+                    ),
+                    selectedFilterKey = repoPrivacyFilter,
+                    onSelectFilterKey = { repoPrivacyFilter = it },
+                    searchTestTag = "dashboard_repo_search_input"
+                )
 
-        ListSearchAndFilterBar(
-            searchQuery = repoSearchQuery,
-            onSearchQueryChange = { repoSearchQuery = it },
-            searchPlaceholder = "🔍 Cari nama atau deskripsi repositori...",
-            filterOptions = listOf(
-                "ALL" to "Semua (${repos.size})",
-                "PUBLIC" to "Publik ($publicCount)",
-                "PRIVATE" to "Privat ($privateCount)"
-            ),
-            selectedFilterKey = repoPrivacyFilter,
-            onSelectFilterKey = { repoPrivacyFilter = it },
-            searchTestTag = "dashboard_repo_search_input"
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        val filteredRepos = remember(repos, repoSearchQuery, repoPrivacyFilter) {
-            val q = repoSearchQuery.trim()
-            repos.filter { repo ->
-                val matchesPrivacy = when (repoPrivacyFilter) {
-                    "PUBLIC" -> !repo.isPrivate
-                    "PRIVATE" -> repo.isPrivate
-                    else -> true
-                }
-                val matchesQuery = q.isEmpty() ||
-                    repo.name.contains(q, ignoreCase = true) ||
-                    repo.fullName.contains(q, ignoreCase = true) ||
-                    (repo.description?.contains(q, ignoreCase = true) == true)
-                matchesPrivacy && matchesQuery
+                Spacer(modifier = Modifier.height(10.dp))
             }
         }
 
-        if (isLoadingRepos) {
-            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
-                InlineLinearProgressBar(
-                    stageLabel = dashState.operationProgress.stageLabel.ifBlank { "Memuat daftar repositori GitHub..." },
-                    percent = dashState.operationProgress.percent.takeIf { it > 0 } ?: 35,
-                    detailText = dashState.operationProgress.detailText
-                )
-            }
-        } else if (filteredRepos.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(tokens.cardCornerRadius),
-                border = BorderStroke(1.dp, palette.border),
-                color = palette.cardBg,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = if (repos.isEmpty()) "Belum ada repositori." else "Tidak ada repositori yang cocok.",
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.dark,
-                        fontSize = 13.sp
-                    )
-                    ThinHighlightText(
-                        text = if (repos.isEmpty()) "Buat atau unggah proyek pertama Anda melalui Batch Uploader." else "Ubah kata kunci pencarian atau chip filter di atas.",
-                        color = palette.textMuted
+        if (isLoadingRepos && filteredRepos.isNotEmpty()) {
+            item(key = "dash_stale_refresh_bar") {
+                Box(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                    InlineLinearProgressBar(
+                        stageLabel = dashState.operationProgress.stageLabel.ifBlank { "Menyinkronkan delta terbaru..." },
+                        percent = dashState.operationProgress.percent.takeIf { it > 0 } ?: 35,
+                        detailText = dashState.operationProgress.detailText
                     )
                 }
             }
+        }
+
+        if (isLoadingRepos && filteredRepos.isEmpty()) {
+            item(key = "dash_loading") {
+                Box(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                    InlineLinearProgressBar(
+                        stageLabel = dashState.operationProgress.stageLabel.ifBlank { "Memuat daftar repositori GitHub..." },
+                        percent = dashState.operationProgress.percent.takeIf { it > 0 } ?: 35,
+                        detailText = dashState.operationProgress.detailText
+                    )
+                }
+            }
+        } else if (filteredRepos.isEmpty()) {
+            item(key = "dash_empty") {
+                Surface(
+                    shape = RoundedCornerShape(tokens.cardCornerRadius),
+                    border = BorderStroke(1.dp, palette.border),
+                    color = palette.cardBg,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = if (repos.isEmpty()) "Belum ada repositori." else "Tidak ada repositori yang cocok.",
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.dark,
+                            fontSize = 13.sp
+                        )
+                        ThinHighlightText(
+                            text = if (repos.isEmpty()) "Buat atau unggah proyek pertama Anda melalui Batch Uploader." else "Ubah kata kunci pencarian atau chip filter di atas.",
+                            color = palette.textMuted
+                        )
+                    }
+                }
+            }
         } else {
-            filteredRepos.forEach { repo ->
+            items(filteredRepos, key = { "repo_${it.id}_${it.fullName}" }) { repo ->
                 val upstreamInfo = repoUpstreams.firstOrNull { it.repoFullName.equals(repo.fullName, ignoreCase = true) }
                 val isGlobalActive = activeGlobalRepo?.fullName == repo.fullName
                 Surface(
@@ -789,9 +824,12 @@ fun DashboardScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        AttributionFooter()
+        item(key = "dash_footer") {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                AttributionFooter()
+            }
+        }
     }
 
     if (repoToDelete != null) {

@@ -1,0 +1,315 @@
+package dev.bagja.alisagit.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.bagja.alisagit.data.database.AppConfigEntity
+import dev.bagja.alisagit.ui.screens.settings.SettingsSectionCard
+import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
+import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.util.FastLogProcessor
+import dev.bagja.alisagit.util.LogTxtDownloadScope
+import kotlin.math.roundToInt
+
+@Composable
+fun AccelerationAndLogSettingsCards(
+    configState: AppConfigEntity,
+    sampleRepoFullName: String?,
+    onUpdateConfig: ((AppConfigEntity) -> AppConfigEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalKruzenPalette.current
+    val tokens = LocalKruzenUiTokens.current
+
+    var sliderPercent by remember(configState.refreshLoadPercent) {
+        mutableFloatStateOf(configState.refreshLoadPercent.coerceIn(1, 100).toFloat())
+    }
+    val effectivePercent = sliderPercent.roundToInt().coerceIn(1, 100)
+    val sliderEnabled = configState.enableSmartIncrementalRefresh && configState.enableRefreshPercentLimit
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Card A: Incremental Refresh (1-100% SeekBar) & Fast Log Mode
+        SettingsSectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Speed, contentDescription = null, tint = palette.rose, modifier = Modifier.size(22.dp))
+                Text(
+                    text = "Percepatan Data (1–100%) & Log Error",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = palette.dark
+                )
+            }
+            ThinHighlightText(
+                text = "Ambil data perubahan terbaru secara delta (tanpa muat 100% berulang) dan aktifkan log virtual anti-hang.",
+                color = palette.textMuted
+            )
+
+            RepoSyncCheckboxRow(
+                title = "Mode Cache Cerdas & ETag (304)",
+                subtitle = "Tampilkan daftar cache terlebih dahulu saat refresh lalu cek delta/304 dari GitHub tanpa hapus tampilan.",
+                checked = configState.enableSmartIncrementalRefresh,
+                onCheckedChange = { checked ->
+                    onUpdateConfig { it.copy(enableSmartIncrementalRefresh = checked) }
+                },
+                testTagName = "settings_checkbox_smart_incremental"
+            )
+
+            RepoSyncCheckboxRow(
+                title = "Batasi Persentase Data Refresh Terbaru",
+                subtitle = "Gunakan persentase di bawah untuk hanya mengecek repo/run teratas saat refresh cepat.",
+                checked = configState.enableRefreshPercentLimit,
+                onCheckedChange = { checked ->
+                    onUpdateConfig { it.copy(enableRefreshPercentLimit = checked) }
+                },
+                testTagName = "settings_checkbox_limit_percent"
+            )
+
+            // 1% - 100% SeekBar Card
+            Surface(
+                shape = RoundedCornerShape(tokens.smallCornerRadius),
+                color = palette.cream.copy(alpha = 0.4f),
+                border = BorderStroke(1.dp, palette.border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Porsi Muat Refresh Terbaru",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.dark
+                        )
+                        ThinHighlightBadge(
+                            text = if (sliderEnabled) "$effectivePercent%" else "100% (Penuh)",
+                            badgeColor = if (sliderEnabled) palette.rose else palette.textMuted
+                        )
+                    }
+
+                    Slider(
+                        value = sliderPercent,
+                        onValueChange = { sliderPercent = it.coerceIn(1f, 100f) },
+                        onValueChangeFinished = {
+                            val clamped = sliderPercent.roundToInt().coerceIn(1, 100)
+                            onUpdateConfig { it.copy(refreshLoadPercent = clamped) }
+                        },
+                        valueRange = 1f..100f,
+                        enabled = sliderEnabled,
+                        colors = SliderDefaults.colors(
+                            thumbColor = palette.rose,
+                            activeTrackColor = palette.rose,
+                            inactiveTrackColor = palette.border
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_refresh_percent_slider")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("1% (Super Cepat)", fontSize = 10.sp, color = palette.textMuted)
+                        Text("50%", fontSize = 10.sp, color = palette.textMuted)
+                        Text("100% (Semua)", fontSize = 10.sp, color = palette.textMuted)
+                    }
+
+                    // Quick percent presets
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(15, 35, 60, 100).forEach { preset ->
+                            FilterChip(
+                                selected = effectivePercent == preset && sliderEnabled,
+                                enabled = sliderEnabled,
+                                onClick = {
+                                    sliderPercent = preset.toFloat()
+                                    onUpdateConfig { it.copy(refreshLoadPercent = preset) }
+                                },
+                                label = { Text("$preset%", fontSize = 11.sp) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_refresh_preset_$preset")
+                            )
+                        }
+                    }
+
+                    ThinHighlightText(
+                        text = if (sliderEnabled) {
+                            "Saat refresh biasa, AlisaGit mengambil sekitar $effectivePercent% data terbaru lalu menggabungkannya dengan cache."
+                        } else {
+                            "Nonaktif: selalu memuat 100% daftar saat refresh."
+                        },
+                        color = palette.textMuted
+                    )
+                }
+            }
+
+            RepoSyncCheckboxRow(
+                title = "Mode Log Cepat & Virtualisasi Anti-Lag",
+                subtitle = "Proses parsing error di background thread & render per baris dengan LazyColumn agar log besar tetap 60fps.",
+                checked = configState.enableFastVirtualizedLogs,
+                onCheckedChange = { checked ->
+                    onUpdateConfig { it.copy(enableFastVirtualizedLogs = checked) }
+                },
+                testTagName = "settings_checkbox_fast_logs"
+            )
+
+            RepoSyncCheckboxRow(
+                title = "Tampilkan Ringkasan Error Lebih Dulu",
+                subtitle = "Fokus langsung ke baris error + konteks & sediakan tombol 'Muat Log Lengkap' bila diperlukan.",
+                checked = configState.enableErrorFirstLogSummary,
+                onCheckedChange = { checked ->
+                    onUpdateConfig { it.copy(enableErrorFirstLogSummary = checked) }
+                },
+                testTagName = "settings_checkbox_error_first_summary"
+            )
+        }
+
+        // Card B: Automatic .txt Error Log Download & Filename Naming Customization
+        SettingsSectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Description, contentDescription = null, tint = palette.rose, modifier = Modifier.size(22.dp))
+                Text(
+                    text = "Unduh Log Error (.txt) & Nama Otomatis",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = palette.dark
+                )
+            }
+            ThinHighlightText(
+                text = "Kustomisasi tombol unduh log .txt, konfirmasi 2 bagian (Error Saja / Full Log), dan komponen nama file otomatis.",
+                color = palette.textMuted
+            )
+
+            RepoSyncCheckboxRow(
+                title = "Aktifkan Tombol Unduh Log (.txt)",
+                subtitle = "Tampilkan tombol 'Unduh TXT' pada viewer log CI/CD Monitor & Workflows.",
+                checked = configState.enableLogTxtDownload,
+                onCheckedChange = { checked ->
+                    onUpdateConfig { it.copy(enableLogTxtDownload = checked) }
+                },
+                testTagName = "settings_checkbox_enable_log_txt"
+            )
+
+            RepoSyncCheckboxRow(
+                title = "Konfirmasi 2 Bagian (Error Saja & Full Log)",
+                subtitle = "Tampilkan dialog pilihan bagian Error Saja (.txt) atau Full Log (.txt) sebelum menyimpan.",
+                checked = configState.confirmLogTxtTwoPart,
+                onCheckedChange = { checked ->
+                    onUpdateConfig { it.copy(confirmLogTxtTwoPart = checked) }
+                },
+                testTagName = "settings_checkbox_confirm_two_part"
+            )
+
+            RepoSyncCheckboxRow(
+                title = "Sertakan Nama Repositori di Nama File .txt",
+                subtitle = "Tambahkan nama repo otomatis pada file hasil unduhan.",
+                checked = configState.logTxtIncludeRepoName,
+                onCheckedChange = { checked ->
+                    onUpdateConfig { it.copy(logTxtIncludeRepoName = checked) }
+                },
+                testTagName = "settings_checkbox_txt_include_repo"
+            )
+
+            RepoSyncCheckboxRow(
+                title = "Sertakan Nama Build / Workflow di Nama File .txt",
+                subtitle = "Gabungkan nama build/workflow dengan repo (atau tampilkan nama build saja jika repo tidak dicentang).",
+                checked = configState.logTxtIncludeBuildName,
+                onCheckedChange = { checked ->
+                    onUpdateConfig { it.copy(logTxtIncludeBuildName = checked) }
+                },
+                testTagName = "settings_checkbox_txt_include_build"
+            )
+
+            RepoSyncCheckboxRow(
+                title = "Default Unduh Cepat: Error Saja",
+                subtitle = "Jika konfirmasi 2 bagian dimatikan, langsung unduh baris Error Saja (OFF = langsung Full Log).",
+                checked = configState.logTxtDefaultErrorOnly,
+                onCheckedChange = { checked ->
+                    onUpdateConfig { it.copy(logTxtDefaultErrorOnly = checked) }
+                },
+                testTagName = "settings_checkbox_txt_default_error"
+            )
+
+            // Live auto-filename preview
+            val previewRepo = sampleRepoFullName?.takeIf { it.isNotBlank() } ?: "kruzen/alisagit-app"
+            val previewErrName = remember(previewRepo, configState.logTxtIncludeRepoName, configState.logTxtIncludeBuildName) {
+                FastLogProcessor.buildAutoTxtFilename(
+                    repoFullName = previewRepo,
+                    buildName = "Android Build APK",
+                    runId = 1042L,
+                    jobName = "assembleRelease",
+                    includeRepo = configState.logTxtIncludeRepoName,
+                    includeBuild = configState.logTxtIncludeBuildName,
+                    scope = LogTxtDownloadScope.ERROR_ONLY
+                )
+            }
+            val previewFullName = remember(previewRepo, configState.logTxtIncludeRepoName, configState.logTxtIncludeBuildName) {
+                FastLogProcessor.buildAutoTxtFilename(
+                    repoFullName = previewRepo,
+                    buildName = "Android Build APK",
+                    runId = 1042L,
+                    jobName = "assembleRelease",
+                    includeRepo = configState.logTxtIncludeRepoName,
+                    includeBuild = configState.logTxtIncludeBuildName,
+                    scope = LogTxtDownloadScope.FULL_LOG
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(tokens.smallCornerRadius),
+                color = palette.palePink.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, palette.rose.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_txt_filename_preview_box")
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Pratinjau Nama File Otomatis:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = palette.dark)
+                    Text(
+                        text = "• Error: $previewErrName",
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = palette.rose,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "• Full : $previewFullName",
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = palette.dark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}

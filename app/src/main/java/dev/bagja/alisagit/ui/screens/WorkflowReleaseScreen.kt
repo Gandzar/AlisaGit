@@ -42,10 +42,14 @@ import dev.bagja.alisagit.data.model.*
 import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.navigation.Screen
 import dev.bagja.alisagit.ui.theme.*
+import dev.bagja.alisagit.util.FastLogProcessor
+import dev.bagja.alisagit.util.IndexedLogDocument
 import dev.bagja.alisagit.util.PublicDownloadsHelper
 import dev.bagja.alisagit.util.ZipExtractor
 import dev.bagja.alisagit.viewmodel.AppStateViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -1146,33 +1150,38 @@ private fun WorkflowRunDetailDialog(
     val toastController = LocalToastController.current
     val repository = appViewModel.repository
 
+    val configState by repository.dbHelper.configState.collectAsState()
+
     var logsText by remember { mutableStateOf("") }
+    var indexedDoc by remember { mutableStateOf(IndexedLogDocument()) }
     var isLoadingLogs by remember { mutableStateOf(true) }
+    var isIndexingLogs by remember { mutableStateOf(false) }
     var logLoadPercent by remember { mutableIntStateOf(15) }
     var artifacts by remember { mutableStateOf<List<WorkflowArtifact>>(emptyList()) }
-    var logSearch by remember { mutableStateOf("") }
     var downloadingArtifactId by remember { mutableStateOf<Long?>(null) }
     var extractingArtifactId by remember { mutableStateOf<Long?>(null) }
     var artifactProgress by remember { mutableStateOf(OperationProgressState()) }
 
     LaunchedEffect(run.id) {
         isLoadingLogs = true
+        isIndexingLogs = false
         logLoadPercent = 20
-        repository.getWorkflowLogs(owner, repoName, run.id).fold(
-            onSuccess = { logsText = it },
-            onFailure = { logsText = "Gagal mengambil log build: ${it.localizedMessage}" }
-        )
-        logLoadPercent = 70
-        repository.getWorkflowArtifacts(owner, repoName, run.id).onSuccess {
-            artifacts = it
+        coroutineScope {
+            val logsDeferred = async { repository.getWorkflowLogs(owner, repoName, run.id) }
+            val artDeferred = async { repository.getWorkflowArtifacts(owner, repoName, run.id) }
+            logsDeferred.await().fold(
+                onSuccess = { logsText = it },
+                onFailure = { logsText = "Gagal mengambil log build: ${it.localizedMessage}" }
+            )
+            logLoadPercent = 68
+            artDeferred.await().onSuccess { artifacts = it }
         }
-        logLoadPercent = 100
         isLoadingLogs = false
-    }
-
-    val filteredLogText = remember(logsText, logSearch) {
-        if (logSearch.isBlank()) logsText
-        else logsText.lines().filter { it.contains(logSearch, ignoreCase = true) }.joinToString("\n")
+        isIndexingLogs = true
+        logLoadPercent = 85
+        indexedDoc = FastLogProcessor.parseAndIndex(logsText)
+        logLoadPercent = 100
+        isIndexingLogs = false
     }
 
     Dialog(
@@ -1371,63 +1380,34 @@ private fun WorkflowRunDetailDialog(
                     Spacer(modifier = Modifier.height(6.dp))
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = logSearch,
-                        onValueChange = { logSearch = it },
-                        placeholder = { Text("Filter baris log...", fontSize = 11.sp) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Build Logs", filteredLogText))
-                        toastController.showSuccess("Log build disalin!")
-                    }) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Salin Log", tint = palette.dark)
-                    }
-                    IconButton(onClick = {
-                        scope.launch {
-                            repository.saveLogToDownloads(owner, repoName, run.id, logsText).onSuccess {
-                                toastController.showSuccess("Log disimpan ke tab Downloads!")
-                            }
-                        }
-                    }) {
-                        Icon(Icons.Default.SaveAlt, contentDescription = "Simpan Log", tint = palette.rose)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .background(palette.dark, RoundedCornerShape(14.dp))
-                        .padding(12.dp)
-                ) {
-                    if (isLoadingLogs) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            InlineLinearProgressBar(
-                                stageLabel = "Mengunduh log build...",
-                                percent = logLoadPercent
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = filteredLogText,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
-                            color = palette.cream,
-                            modifier = Modifier.verticalScroll(rememberScrollState())
+                val effectiveBuildName = run.name ?: "Workflow Run #${run.id}"
+                VirtualizedLogViewer(
+                    rawLog = logsText,
+                    indexedDoc = indexedDoc,
+                    isLoading = isLoadingLogs,
+                    isIndexing = isIndexingLogs,
+                    loadingLabel = "Mengunduh log build...",
+                    loadingPercent = logLoadPercent,
+                    configState = configState,
+                    repoFullName = "$owner/$repoName",
+                    buildName = effectiveBuildName,
+                    runId = run.id,
+                    jobName = null,
+                    onExportLogTxt = { exportScope, onErr, onOk ->
+                        appViewModel.exportLogToTxt(
+                            repoFullName = "$owner/$repoName",
+                            buildName = effectiveBuildName,
+                            runId = run.id,
+                            jobName = null,
+                            rawLog = logsText,
+                            indexedDoc = indexedDoc,
+                            scope = exportScope,
+                            onError = onErr,
+                            onSuccess = onOk
                         )
-                    }
-                }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

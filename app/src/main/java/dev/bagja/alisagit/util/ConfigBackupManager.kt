@@ -39,6 +39,16 @@ object ConfigBackupManager {
             syncUploaderToExistingMode = config.syncUploaderToExistingMode,
             repoAutoRefreshCooldownSec = config.repoAutoRefreshCooldownSec,
             lastSelectedRepoFullName = config.lastSelectedRepoFullName,
+            enableSmartIncrementalRefresh = config.enableSmartIncrementalRefresh,
+            enableRefreshPercentLimit = config.enableRefreshPercentLimit,
+            refreshLoadPercent = config.refreshLoadPercent.coerceIn(1, 100),
+            enableFastVirtualizedLogs = config.enableFastVirtualizedLogs,
+            enableErrorFirstLogSummary = config.enableErrorFirstLogSummary,
+            enableLogTxtDownload = config.enableLogTxtDownload,
+            confirmLogTxtTwoPart = config.confirmLogTxtTwoPart,
+            logTxtIncludeRepoName = config.logTxtIncludeRepoName,
+            logTxtIncludeBuildName = config.logTxtIncludeBuildName,
+            logTxtDefaultErrorOnly = config.logTxtDefaultErrorOnly,
             themeSettings = config.themeSettings,
             webhooks = webhooks
         )
@@ -56,6 +66,7 @@ object ConfigBackupManager {
                 githubApiUrl = parsed.githubApiUrl.ifBlank { "https://api.github.com/" },
                 defaultBranch = parsed.defaultBranch.ifBlank { "main" },
                 repoAutoRefreshCooldownSec = parsed.repoAutoRefreshCooldownSec.coerceIn(0, 120),
+                refreshLoadPercent = parsed.refreshLoadPercent.coerceIn(1, 100),
                 themeSettings = ts.copy(
                     fontScale = ts.fontScale.coerceIn(0.8f, 1.4f),
                     cornerRadiusDp = ts.cornerRadiusDp.coerceIn(6, 30),
@@ -97,6 +108,16 @@ object ConfigBackupManager {
             syncUploaderToExistingMode = backup.syncUploaderToExistingMode,
             repoAutoRefreshCooldownSec = backup.repoAutoRefreshCooldownSec.coerceIn(0, 120),
             lastSelectedRepoFullName = backup.lastSelectedRepoFullName.ifBlank { current.lastSelectedRepoFullName },
+            enableSmartIncrementalRefresh = backup.enableSmartIncrementalRefresh,
+            enableRefreshPercentLimit = backup.enableRefreshPercentLimit,
+            refreshLoadPercent = backup.refreshLoadPercent.coerceIn(1, 100),
+            enableFastVirtualizedLogs = backup.enableFastVirtualizedLogs,
+            enableErrorFirstLogSummary = backup.enableErrorFirstLogSummary,
+            enableLogTxtDownload = backup.enableLogTxtDownload,
+            confirmLogTxtTwoPart = backup.confirmLogTxtTwoPart,
+            logTxtIncludeRepoName = backup.logTxtIncludeRepoName,
+            logTxtIncludeBuildName = backup.logTxtIncludeBuildName,
+            logTxtDefaultErrorOnly = backup.logTxtDefaultErrorOnly,
             themeSettings = backup.themeSettings
         )
     }

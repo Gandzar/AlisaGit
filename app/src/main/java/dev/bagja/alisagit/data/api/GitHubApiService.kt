@@ -32,6 +32,15 @@ interface GitHubApiService {
         @Query("affiliation") affiliation: String = "owner,collaborator"
     ): List<GitHubRepoResponse>
 
+    @GET("user/repos")
+    suspend fun getRepositoriesConditional(
+        @Header("Authorization") auth: String,
+        @Header("If-None-Match") ifNoneMatch: String? = null,
+        @Query("sort") sort: String = "updated",
+        @Query("per_page") perPage: Int = 100,
+        @Query("affiliation") affiliation: String = "owner,collaborator"
+    ): Response<List<GitHubRepoResponse>>
+
     @POST("user/repos")
     suspend fun createRepository(
         @Header("Authorization") auth: String,
@@ -177,6 +186,15 @@ interface GitHubApiService {
         @Path("repo") repo: String
     ): List<GitHubRelease>
 
+    @GET("repos/{owner}/{repo}/releases")
+    suspend fun getReleasesConditional(
+        @Header("Authorization") auth: String,
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Header("If-None-Match") ifNoneMatch: String? = null,
+        @Query("per_page") perPage: Int = 50
+    ): Response<List<GitHubRelease>>
+
     @POST("repos/{owner}/{repo}/releases")
     suspend fun createRelease(
         @Header("Authorization") auth: String,
@@ -192,6 +210,15 @@ interface GitHubApiService {
         @Path("repo") repo: String,
         @Query("per_page") perPage: Int = 30
     ): WorkflowRunsResponse
+
+    @GET("repos/{owner}/{repo}/actions/runs")
+    suspend fun getWorkflowRunsConditional(
+        @Header("Authorization") auth: String,
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Header("If-None-Match") ifNoneMatch: String? = null,
+        @Query("per_page") perPage: Int = 30
+    ): Response<WorkflowRunsResponse>
 
     @GET("repos/{owner}/{repo}/actions/workflows")
     suspend fun getRepoWorkflows(
@@ -234,6 +261,16 @@ interface GitHubApiService {
         @Path("run_id") runId: Long,
         @Query("per_page") perPage: Int = 50
     ): WorkflowJobsResponse
+
+    @GET("repos/{owner}/{repo}/actions/runs/{run_id}/jobs")
+    suspend fun getWorkflowJobsConditional(
+        @Header("Authorization") auth: String,
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("run_id") runId: Long,
+        @Header("If-None-Match") ifNoneMatch: String? = null,
+        @Query("per_page") perPage: Int = 50
+    ): Response<WorkflowJobsResponse>
 
     @Streaming
     @GET("repos/{owner}/{repo}/actions/jobs/{job_id}/logs")

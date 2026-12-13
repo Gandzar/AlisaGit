@@ -4,12 +4,20 @@ import android.content.Context
 import android.net.Uri
 import android.util.Base64
 import android.util.Base64OutputStream
+import android.os.Build
 import dev.bagja.alisagit.data.api.GitHubApiService
 import dev.bagja.alisagit.data.database.AppDatabaseHelper
 import dev.bagja.alisagit.data.database.CommitRecord
 import dev.bagja.alisagit.data.model.*
 import dev.bagja.alisagit.ui.components.ProgressMath
+import dev.bagja.alisagit.util.DeltaMergeUtils
+import dev.bagja.alisagit.util.FastLogProcessor
+import dev.bagja.alisagit.util.IncrementalSyncOutcome
+import dev.bagja.alisagit.util.IncrementalSyncResult
+import dev.bagja.alisagit.util.IndexedLogDocument
+import dev.bagja.alisagit.util.LogTxtDownloadScope
 import dev.bagja.alisagit.util.NotificationHelper
+import dev.bagja.alisagit.util.PublicDownloadsHelper
 import dev.bagja.alisagit.util.SealedBoxCrypto
 import dev.bagja.alisagit.util.ZipExtractor
 import com.google.gson.Gson
@@ -63,6 +71,32 @@ class GitHubRepository(private val context: Context) {
 
     private val demoSecretsByRepo = ConcurrentHashMap<String, MutableList<RepoSecretItem>>()
     private val demoCreatedRepos = mutableListOf<GitHubRepo>()
+
+    private data class ETagListEntry<T>(
+        val etag: String?,
+        val perPage: Int,
+        val items: List<T>,
+        val updatedAtMs: Long = System.currentTimeMillis()
+    )
+
+    @Volatile
+    private var cachedReposEntry: ETagListEntry<GitHubRepo>? = null
+    private val cachedWorkflowRunsByRepo = ConcurrentHashMap<String, ETagListEntry<WorkflowRun>>()
+    private val cachedReleasesByRepo = ConcurrentHashMap<String, ETagListEntry<GitHubRelease>>()
+    private val cachedJobsByRun = ConcurrentHashMap<Long, ETagListEntry<WorkflowJob>>()
+    private val cachedJobLogs = ConcurrentHashMap<Long, String>()
+    private val cachedRunLogs = ConcurrentHashMap<Long, String>()
+
+    fun clearConditionalCaches() {
+        cachedReposEntry = null
+        cachedWorkflowRunsByRepo.clear()
+        cachedReleasesByRepo.clear()
+        cachedJobsByRun.clear()
+        cachedJobLogs.clear()
+        cachedRunLogs.clear()
+    }
+
+    fun getCachedRepositoriesSnapshot(): List<GitHubRepo> = cachedReposEntry?.items ?: emptyList()
 
     init {
         val savedToken = prefs.getString("github_token", null)
@@ -129,6 +163,7 @@ class GitHubRepository(private val context: Context) {
     }
 
     fun enableDemoMode() {
+        clearConditionalCaches()
         _isDemoMode.value = true
         _token.value = null
         prefs.edit().putBoolean("is_demo_mode", true).apply()
@@ -189,6 +224,7 @@ class GitHubRepository(private val context: Context) {
             )
 
             fetchRateLimitInternal(cleanToken)
+            clearConditionalCaches()
             _authRevision.value = _authRevision.value + 1
             dbHelper.addInMemoryLog("AUTH", "/user", 200, 45, "User verified: @${profile.login}")
             NotificationHelper.notifyActivity(
@@ -224,6 +260,7 @@ class GitHubRepository(private val context: Context) {
     }
 
     fun logout() {
+        clearConditionalCaches()
         prefs.edit().clear().apply()
         _token.value = null
         _currentUser.value = null
@@ -292,7 +329,13 @@ class GitHubRepository(private val context: Context) {
         } catch (_: Exception) {}
     }
 
-    suspend fun getRepositories(): Result<List<GitHubRepo>> = withContext(Dispatchers.IO) {
+    suspend fun getRepositories(forceFull: Boolean = false): Result<List<GitHubRepo>> {
+        return getRepositoriesIncremental(forceFull = forceFull).map { it.items }
+    }
+
+    suspend fun getRepositoriesIncremental(
+        forceFull: Boolean = false
+    ): Result<IncrementalSyncResult<GitHubRepo>> = withContext(Dispatchers.IO) {
         val currentToken = _token.value
         if (_isDemoMode.value || currentToken.isNullOrBlank()) {
             dbHelper.addInMemoryLog("GET", "/user/repos (demo)", 200, 12, "Loaded 3 demo repositories")
@@ -325,13 +368,73 @@ class GitHubRepository(private val context: Context) {
                     description = "Demo workspace repository by KruzenLab"
                 )
             )
-            return@withContext Result.success(demoCreatedRepos + baseDemo)
+            val allDemo = demoCreatedRepos + baseDemo
+            val cfg = dbHelper.configState.value
+            val prev = cachedReposEntry?.items
+            if (!forceFull && cfg.enableSmartIncrementalRefresh && prev != null && prev == allDemo) {
+                return@withContext Result.success(
+                    IncrementalSyncResult(
+                        items = prev,
+                        outcome = IncrementalSyncOutcome.NOT_MODIFIED_304,
+                        fetchedCount = 0,
+                        updatedOrNewCount = 0
+                    )
+                )
+            }
+            cachedReposEntry = ETagListEntry(etag = null, perPage = 100, items = allDemo)
+            return@withContext Result.success(
+                IncrementalSyncResult(
+                    items = allDemo,
+                    outcome = IncrementalSyncOutcome.FULL_LOADED,
+                    fetchedCount = allDemo.size,
+                    updatedOrNewCount = allDemo.size
+                )
+            )
         }
 
         try {
+            val cfg = dbHelper.configState.value
+            val prevEntry = cachedReposEntry
+            val prevItems = prevEntry?.items ?: emptyList()
+            val effectivePerPage = DeltaMergeUtils.computeEffectivePerPage(
+                enableSmartIncremental = cfg.enableSmartIncrementalRefresh,
+                enablePercentLimit = cfg.enableRefreshPercentLimit,
+                refreshLoadPercent = cfg.refreshLoadPercent,
+                hasCachedItems = prevItems.isNotEmpty(),
+                forceFull = forceFull,
+                defaultFullPerPage = 100,
+                minPerPage = 1
+            )
+            val canUseEtag = !forceFull &&
+                cfg.enableSmartIncrementalRefresh &&
+                prevEntry != null &&
+                prevEntry.perPage == effectivePerPage &&
+                !prevEntry.etag.isNullOrBlank()
+            val ifNoneMatch = if (canUseEtag) prevEntry?.etag else null
+
             val authHeader = "Bearer $currentToken"
-            val repos = api.getRepositories(authHeader)
-            val result = repos.map { r ->
+            val resp = api.getRepositoriesConditional(
+                auth = authHeader,
+                ifNoneMatch = ifNoneMatch,
+                perPage = effectivePerPage
+            )
+
+            if (resp.code() == 304 && prevItems.isNotEmpty()) {
+                return@withContext Result.success(
+                    IncrementalSyncResult(
+                        items = prevItems,
+                        outcome = IncrementalSyncOutcome.NOT_MODIFIED_304,
+                        fetchedCount = 0,
+                        updatedOrNewCount = 0
+                    )
+                )
+            }
+
+            if (!resp.isSuccessful) {
+                return@withContext Result.failure(Exception("HTTP ${resp.code()} ${resp.message()}"))
+            }
+
+            val incoming = resp.body().orEmpty().map { r ->
                 GitHubRepo(
                     id = r.id,
                     name = r.name,
@@ -342,7 +445,26 @@ class GitHubRepository(private val context: Context) {
                     description = r.description
                 )
             }
-            Result.success(result)
+            val isPartial = !forceFull && cfg.enableSmartIncrementalRefresh && effectivePerPage < 100 && prevItems.isNotEmpty()
+            val (merged, changedCount) = DeltaMergeUtils.mergeRepositoriesDelta(
+                existing = prevItems,
+                incomingDelta = incoming,
+                isPartialFetch = isPartial
+            )
+            val newEtag = resp.headers()["ETag"]
+            cachedReposEntry = ETagListEntry(
+                etag = newEtag,
+                perPage = effectivePerPage,
+                items = merged
+            )
+            Result.success(
+                IncrementalSyncResult(
+                    items = merged,
+                    outcome = if (isPartial) IncrementalSyncOutcome.DELTA_MERGED else IncrementalSyncOutcome.FULL_LOADED,
+                    fetchedCount = incoming.size,
+                    updatedOrNewCount = changedCount
+                )
+            )
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -409,6 +531,7 @@ class GitHubRepository(private val context: Context) {
             val authHeader = "Bearer $currentToken"
             val resp = api.deleteRepository(authHeader, owner, repo)
             if (resp.isSuccessful) {
+                cachedReposEntry = null
                 dbHelper.addInMemoryLog("DELETE", "/repos/$owner/$repo", 204, 30, "Repository $repo deleted")
                 Result.success(true)
             } else {
@@ -832,7 +955,7 @@ jobs:
     }
 
     // Releases + Binary Asset Upload
-    suspend fun getReleases(owner: String, repo: String): Result<List<GitHubRelease>> = withContext(Dispatchers.IO) {
+    suspend fun getReleases(owner: String, repo: String, forceFull: Boolean = false): Result<List<GitHubRelease>> = withContext(Dispatchers.IO) {
         val currentToken = _token.value
         if (_isDemoMode.value || currentToken.isNullOrBlank()) {
             return@withContext Result.success(
@@ -850,9 +973,21 @@ jobs:
             )
         }
         try {
+            val repoKey = "$owner/$repo"
+            val cfg = dbHelper.configState.value
+            val prev = cachedReleasesByRepo[repoKey]
+            val ifNoneMatch = if (!forceFull && cfg.enableSmartIncrementalRefresh && prev != null) prev.etag else null
             val authHeader = "Bearer $currentToken"
-            val releases = api.getReleases(authHeader, owner, repo)
-            Result.success(releases)
+            val resp = api.getReleasesConditional(authHeader, owner, repo, ifNoneMatch = ifNoneMatch)
+            if (resp.code() == 304 && prev != null) {
+                return@withContext Result.success(prev.items)
+            }
+            if (!resp.isSuccessful) {
+                return@withContext Result.failure(Exception("HTTP ${resp.code()} ${resp.message()}"))
+            }
+            val list = resp.body().orEmpty()
+            cachedReleasesByRepo[repoKey] = ETagListEntry(etag = resp.headers()["ETag"], perPage = 50, items = list)
+            Result.success(list)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -961,7 +1096,15 @@ jobs:
     private val demoCancelledIds = mutableSetOf<Long>()
 
     // Actions Workflows, Build Logs, Jobs & Artifacts
-    suspend fun getWorkflowRuns(owner: String, repo: String): Result<List<WorkflowRun>> = withContext(Dispatchers.IO) {
+    suspend fun getWorkflowRuns(owner: String, repo: String, forceFull: Boolean = false): Result<List<WorkflowRun>> {
+        return getWorkflowRunsIncremental(owner, repo, forceFull).map { it.items }
+    }
+
+    suspend fun getWorkflowRunsIncremental(
+        owner: String,
+        repo: String,
+        forceFull: Boolean = false
+    ): Result<IncrementalSyncResult<WorkflowRun>> = withContext(Dispatchers.IO) {
         val currentToken = _token.value
         if (_isDemoMode.value || currentToken.isNullOrBlank()) {
             val baseRuns = listOf(
@@ -1001,12 +1144,75 @@ jobs:
                     r.copy(status = "completed", conclusion = "cancelled")
                 } else r
             }
-            return@withContext Result.success(combined)
+            return@withContext Result.success(
+                IncrementalSyncResult(
+                    items = combined,
+                    outcome = IncrementalSyncOutcome.FULL_LOADED,
+                    fetchedCount = combined.size,
+                    updatedOrNewCount = combined.size
+                )
+            )
         }
         try {
+            val repoKey = "$owner/$repo"
+            val cfg = dbHelper.configState.value
+            val prev = cachedWorkflowRunsByRepo[repoKey]
+            val prevItems = prev?.items ?: emptyList()
+            val effectivePerPage = DeltaMergeUtils.computeEffectivePerPage(
+                enableSmartIncremental = cfg.enableSmartIncrementalRefresh,
+                enablePercentLimit = cfg.enableRefreshPercentLimit,
+                refreshLoadPercent = cfg.refreshLoadPercent,
+                hasCachedItems = prevItems.isNotEmpty(),
+                forceFull = forceFull,
+                defaultFullPerPage = 40,
+                minPerPage = 5
+            )
+            val canUseEtag = !forceFull &&
+                cfg.enableSmartIncrementalRefresh &&
+                prev != null &&
+                prev.perPage == effectivePerPage &&
+                !prev.etag.isNullOrBlank()
             val authHeader = "Bearer $currentToken"
-            val resp = api.getWorkflowRuns(authHeader, owner, repo)
-            Result.success(resp.workflowRuns)
+            val resp = api.getWorkflowRunsConditional(
+                auth = authHeader,
+                owner = owner,
+                repo = repo,
+                ifNoneMatch = if (canUseEtag) prev?.etag else null,
+                perPage = effectivePerPage
+            )
+            if (resp.code() == 304 && prevItems.isNotEmpty()) {
+                return@withContext Result.success(
+                    IncrementalSyncResult(
+                        items = prevItems,
+                        outcome = IncrementalSyncOutcome.NOT_MODIFIED_304,
+                        fetchedCount = 0,
+                        updatedOrNewCount = 0
+                    )
+                )
+            }
+            if (!resp.isSuccessful || resp.body() == null) {
+                return@withContext Result.failure(Exception("HTTP ${resp.code()} ${resp.message()}"))
+            }
+            val incoming = resp.body()!!.workflowRuns
+            val isPartial = !forceFull && cfg.enableSmartIncrementalRefresh && effectivePerPage < 40 && prevItems.isNotEmpty()
+            val (merged, changedCount) = DeltaMergeUtils.mergeWorkflowRunsDelta(
+                existing = prevItems,
+                incomingDelta = incoming,
+                isPartialFetch = isPartial
+            )
+            cachedWorkflowRunsByRepo[repoKey] = ETagListEntry(
+                etag = resp.headers()["ETag"],
+                perPage = effectivePerPage,
+                items = merged
+            )
+            Result.success(
+                IncrementalSyncResult(
+                    items = merged,
+                    outcome = if (isPartial) IncrementalSyncOutcome.DELTA_MERGED else IncrementalSyncOutcome.FULL_LOADED,
+                    fetchedCount = incoming.size,
+                    updatedOrNewCount = changedCount
+                )
+            )
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1083,14 +1289,25 @@ jobs:
             )
         }
         try {
-            val resp = api.getWorkflowJobs("Bearer $currentToken", owner, repo, runId)
-            Result.success(resp.jobs)
+            val cfg = dbHelper.configState.value
+            val prev = cachedJobsByRun[runId]
+            val ifNoneMatch = if (cfg.enableSmartIncrementalRefresh && prev != null) prev.etag else null
+            val resp = api.getWorkflowJobsConditional("Bearer $currentToken", owner, repo, runId, ifNoneMatch = ifNoneMatch)
+            if (resp.code() == 304 && prev != null) {
+                return@withContext Result.success(prev.items)
+            }
+            if (!resp.isSuccessful || resp.body() == null) {
+                return@withContext Result.failure(Exception("HTTP ${resp.code()} ${resp.message()}"))
+            }
+            val jobs = resp.body()!!.jobs
+            cachedJobsByRun[runId] = ETagListEntry(etag = resp.headers()["ETag"], perPage = 50, items = jobs)
+            Result.success(jobs)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    suspend fun getJobLogs(owner: String, repo: String, jobId: Long): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun getJobLogs(owner: String, repo: String, jobId: Long, forceReload: Boolean = false): Result<String> = withContext(Dispatchers.IO) {
         val currentToken = _token.value
         if (_isDemoMode.value || currentToken.isNullOrBlank()) {
             val isFailJob = (jobId / 10L) == 1002L
@@ -1117,13 +1334,25 @@ jobs:
             }
             return@withContext Result.success(logText)
         }
+        val cfg = dbHelper.configState.value
+        if (!forceReload && cfg.enableSmartIncrementalRefresh) {
+            cachedJobLogs[jobId]?.let { cached ->
+                return@withContext Result.success(cached)
+            }
+        }
         try {
             val resp = api.downloadJobLogs("Bearer $currentToken", owner, repo, jobId)
             if (!resp.isSuccessful || resp.body() == null) {
                 return@withContext Result.failure(Exception("Gagal mengambil log job (HTTP ${resp.code()})"))
             }
-            val text = resp.body()!!.string()
-            Result.success(text.ifBlank { "Log job #$jobId kosong." })
+            val text = resp.body()!!.charStream().use { reader ->
+                reader.readText()
+            }.ifBlank { "Log job #$jobId kosong." }
+            if (cachedJobLogs.size >= 10) {
+                cachedJobLogs.keys.firstOrNull()?.let { cachedJobLogs.remove(it) }
+            }
+            cachedJobLogs[jobId] = text
+            Result.success(text)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1379,7 +1608,7 @@ jobs:
         }
     }
 
-    suspend fun getWorkflowLogs(owner: String, repo: String, runId: Long): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun getWorkflowLogs(owner: String, repo: String, runId: Long, forceReload: Boolean = false): Result<String> = withContext(Dispatchers.IO) {
         val currentToken = _token.value
         if (_isDemoMode.value || currentToken.isNullOrBlank()) {
             val demoLogs = """
@@ -1392,6 +1621,13 @@ jobs:
                 [00:29] Uploading artifact: app-debug.apk (8.4 MB)
             """.trimIndent()
             return@withContext Result.success(demoLogs)
+        }
+
+        val cfg = dbHelper.configState.value
+        if (!forceReload && cfg.enableSmartIncrementalRefresh) {
+            cachedRunLogs[runId]?.let { cached ->
+                return@withContext Result.success(cached)
+            }
         }
 
         try {
@@ -1421,7 +1657,12 @@ jobs:
                 sb.append(bytes.toString(Charsets.UTF_8))
             }
 
-            Result.success(sb.toString().ifBlank { "Log kosong untuk run #$runId" })
+            val resultText = sb.toString().ifBlank { "Log kosong untuk run #$runId" }
+            if (cachedRunLogs.size >= 8) {
+                cachedRunLogs.keys.firstOrNull()?.let { cachedRunLogs.remove(it) }
+            }
+            cachedRunLogs[runId] = resultText
+            Result.success(resultText)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1552,6 +1793,63 @@ jobs:
         )
         val id = dbHelper.insertDownload(rec)
         Result.success(rec.copy(id = id))
+    }
+
+    suspend fun saveExportedLogTxt(
+        repoFullName: String,
+        buildName: String,
+        runId: Long?,
+        jobName: String?,
+        rawLog: String,
+        indexedDoc: IndexedLogDocument,
+        scope: LogTxtDownloadScope
+    ): Result<Pair<DownloadRecord, String?>> = withContext(Dispatchers.IO) {
+        try {
+            val cfg = dbHelper.configState.value
+            val fileName = FastLogProcessor.buildAutoTxtFilename(
+                repoFullName = repoFullName,
+                buildName = buildName,
+                runId = runId,
+                jobName = jobName,
+                includeRepo = cfg.logTxtIncludeRepoName,
+                includeBuild = cfg.logTxtIncludeBuildName,
+                scope = scope
+            )
+            val txtContent = FastLogProcessor.buildExportTxtContent(
+                doc = indexedDoc,
+                rawLog = rawLog,
+                repoFullName = repoFullName,
+                buildName = buildName,
+                runId = runId,
+                jobName = jobName,
+                scope = scope
+            )
+            val destFile = File(getDownloadsDir(), "${System.currentTimeMillis()}_$fileName")
+            destFile.writeText(txtContent, Charsets.UTF_8)
+
+            var publicPath: String? = null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                publicPath = PublicDownloadsHelper.saveFileToPublicDownloads(
+                    context = context,
+                    sourceFile = destFile,
+                    fileName = fileName,
+                    mimeType = "text/plain"
+                ).getOrNull()
+            }
+
+            val rec = DownloadRecord(
+                repoFullName = repoFullName.ifBlank { "alisagit/logs" },
+                fileName = fileName,
+                fileType = "log",
+                localPath = destFile.absolutePath,
+                sizeBytes = destFile.length(),
+                sourceRunId = runId
+            )
+            val id = dbHelper.insertDownload(rec)
+            Result.success(rec.copy(id = id) to publicPath)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     suspend fun extractZipDownloadEntry(

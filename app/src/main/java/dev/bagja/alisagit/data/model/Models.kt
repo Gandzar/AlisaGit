@@ -568,6 +568,16 @@ data class AppConfigBackupPayload(
     val syncUploaderToExistingMode: Boolean = true,
     val repoAutoRefreshCooldownSec: Int = 15,
     val lastSelectedRepoFullName: String = "",
+    val enableSmartIncrementalRefresh: Boolean = true,
+    val enableRefreshPercentLimit: Boolean = true,
+    val refreshLoadPercent: Int = 35,
+    val enableFastVirtualizedLogs: Boolean = true,
+    val enableErrorFirstLogSummary: Boolean = true,
+    val enableLogTxtDownload: Boolean = true,
+    val confirmLogTxtTwoPart: Boolean = true,
+    val logTxtIncludeRepoName: Boolean = true,
+    val logTxtIncludeBuildName: Boolean = true,
+    val logTxtDefaultErrorOnly: Boolean = true,
     val themeSettings: ThemeSettingsEntity = ThemeSettingsEntity(),
     val webhooks: List<RepoWebhookEntity> = emptyList()
 )

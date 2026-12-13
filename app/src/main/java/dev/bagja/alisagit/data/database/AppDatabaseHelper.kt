@@ -49,6 +49,16 @@ data class AppConfigEntity(
     val syncUploaderToExistingMode: Boolean = true,
     val repoAutoRefreshCooldownSec: Int = 15,
     val lastSelectedRepoFullName: String = "",
+    val enableSmartIncrementalRefresh: Boolean = true,
+    val enableRefreshPercentLimit: Boolean = true,
+    val refreshLoadPercent: Int = 35,
+    val enableFastVirtualizedLogs: Boolean = true,
+    val enableErrorFirstLogSummary: Boolean = true,
+    val enableLogTxtDownload: Boolean = true,
+    val confirmLogTxtTwoPart: Boolean = true,
+    val logTxtIncludeRepoName: Boolean = true,
+    val logTxtIncludeBuildName: Boolean = true,
+    val logTxtDefaultErrorOnly: Boolean = true,
     val themeSettings: ThemeSettingsEntity = ThemeSettingsEntity()
 ) {
     val effectiveClientId: String
@@ -89,7 +99,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
 
     companion object {
         const val DATABASE_NAME = "kruzenlab_backend.db"
-        const val DATABASE_VERSION = 10
+        const val DATABASE_VERSION = 11
 
         private const val TABLE_CONFIG = "app_config"
         private const val COL_ID = "id"
@@ -135,6 +145,16 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         private const val COL_SYNC_UPLOADER_EXISTING = "sync_uploader_existing_mode"
         private const val COL_AUTO_REFRESH_COOLDOWN = "repo_auto_refresh_cooldown_sec"
         private const val COL_LAST_SELECTED_REPO = "last_selected_repo_full_name"
+        private const val COL_SMART_INCREMENTAL_REFRESH = "enable_smart_incremental_refresh"
+        private const val COL_REFRESH_PERCENT_LIMIT = "enable_refresh_percent_limit"
+        private const val COL_REFRESH_LOAD_PERCENT = "refresh_load_percent"
+        private const val COL_FAST_VIRTUALIZED_LOGS = "enable_fast_virtualized_logs"
+        private const val COL_ERROR_FIRST_LOG_SUMMARY = "enable_error_first_log_summary"
+        private const val COL_LOG_TXT_DOWNLOAD = "enable_log_txt_download"
+        private const val COL_CONFIRM_LOG_TXT_TWO_PART = "confirm_log_txt_two_part"
+        private const val COL_LOG_TXT_INCLUDE_REPO = "log_txt_include_repo_name"
+        private const val COL_LOG_TXT_INCLUDE_BUILD = "log_txt_include_build_name"
+        private const val COL_LOG_TXT_DEFAULT_ERROR_ONLY = "log_txt_default_error_only"
 
         private const val TABLE_ACCOUNTS = "saved_accounts"
         private const val COL_ACC_LOGIN = "login"
@@ -311,7 +331,17 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                 $COL_REMEMBER_LAST_REPO INTEGER DEFAULT 1,
                 $COL_SYNC_UPLOADER_EXISTING INTEGER DEFAULT 1,
                 $COL_AUTO_REFRESH_COOLDOWN INTEGER DEFAULT 15,
-                $COL_LAST_SELECTED_REPO TEXT DEFAULT ''
+                $COL_LAST_SELECTED_REPO TEXT DEFAULT '',
+                $COL_SMART_INCREMENTAL_REFRESH INTEGER DEFAULT 1,
+                $COL_REFRESH_PERCENT_LIMIT INTEGER DEFAULT 1,
+                $COL_REFRESH_LOAD_PERCENT INTEGER DEFAULT 35,
+                $COL_FAST_VIRTUALIZED_LOGS INTEGER DEFAULT 1,
+                $COL_ERROR_FIRST_LOG_SUMMARY INTEGER DEFAULT 1,
+                $COL_LOG_TXT_DOWNLOAD INTEGER DEFAULT 1,
+                $COL_CONFIRM_LOG_TXT_TWO_PART INTEGER DEFAULT 1,
+                $COL_LOG_TXT_INCLUDE_REPO INTEGER DEFAULT 1,
+                $COL_LOG_TXT_INCLUDE_BUILD INTEGER DEFAULT 1,
+                $COL_LOG_TXT_DEFAULT_ERROR_ONLY INTEGER DEFAULT 1
             )
             """.trimIndent()
         )
@@ -410,6 +440,16 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_SYNC_UPLOADER_EXISTING, 1)
             put(COL_AUTO_REFRESH_COOLDOWN, 15)
             put(COL_LAST_SELECTED_REPO, "")
+            put(COL_SMART_INCREMENTAL_REFRESH, 1)
+            put(COL_REFRESH_PERCENT_LIMIT, 1)
+            put(COL_REFRESH_LOAD_PERCENT, 35)
+            put(COL_FAST_VIRTUALIZED_LOGS, 1)
+            put(COL_ERROR_FIRST_LOG_SUMMARY, 1)
+            put(COL_LOG_TXT_DOWNLOAD, 1)
+            put(COL_CONFIRM_LOG_TXT_TWO_PART, 1)
+            put(COL_LOG_TXT_INCLUDE_REPO, 1)
+            put(COL_LOG_TXT_INCLUDE_BUILD, 1)
+            put(COL_LOG_TXT_DEFAULT_ERROR_ONLY, 1)
         }
         db.insertWithOnConflict(TABLE_CONFIG, null, initialValues, SQLiteDatabase.CONFLICT_IGNORE)
     }
@@ -572,6 +612,18 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             ensureTableColumn(db, TABLE_CONFIG, COL_AUTO_REFRESH_COOLDOWN, "INTEGER DEFAULT 15")
             ensureTableColumn(db, TABLE_CONFIG, COL_LAST_SELECTED_REPO, "TEXT DEFAULT ''")
         }
+        if (oldVersion < 11) {
+            ensureTableColumn(db, TABLE_CONFIG, COL_SMART_INCREMENTAL_REFRESH, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_REFRESH_PERCENT_LIMIT, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_REFRESH_LOAD_PERCENT, "INTEGER DEFAULT 35")
+            ensureTableColumn(db, TABLE_CONFIG, COL_FAST_VIRTUALIZED_LOGS, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ERROR_FIRST_LOG_SUMMARY, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_LOG_TXT_DOWNLOAD, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_CONFIRM_LOG_TXT_TWO_PART, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_LOG_TXT_INCLUDE_REPO, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_LOG_TXT_INCLUDE_BUILD, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_LOG_TXT_DEFAULT_ERROR_ONLY, "INTEGER DEFAULT 1")
+        }
     }
 
     private fun android.database.Cursor.getIntOrDefault(col: String, default: Int): Int {
@@ -631,6 +683,16 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                     syncUploaderToExistingMode = cursor.getIntOrDefault(COL_SYNC_UPLOADER_EXISTING, 1) == 1,
                     repoAutoRefreshCooldownSec = cursor.getIntOrDefault(COL_AUTO_REFRESH_COOLDOWN, 15).coerceIn(0, 120),
                     lastSelectedRepoFullName = cursor.getStringOrDefault(COL_LAST_SELECTED_REPO, ""),
+                    enableSmartIncrementalRefresh = cursor.getIntOrDefault(COL_SMART_INCREMENTAL_REFRESH, 1) == 1,
+                    enableRefreshPercentLimit = cursor.getIntOrDefault(COL_REFRESH_PERCENT_LIMIT, 1) == 1,
+                    refreshLoadPercent = cursor.getIntOrDefault(COL_REFRESH_LOAD_PERCENT, 35).coerceIn(1, 100),
+                    enableFastVirtualizedLogs = cursor.getIntOrDefault(COL_FAST_VIRTUALIZED_LOGS, 1) == 1,
+                    enableErrorFirstLogSummary = cursor.getIntOrDefault(COL_ERROR_FIRST_LOG_SUMMARY, 1) == 1,
+                    enableLogTxtDownload = cursor.getIntOrDefault(COL_LOG_TXT_DOWNLOAD, 1) == 1,
+                    confirmLogTxtTwoPart = cursor.getIntOrDefault(COL_CONFIRM_LOG_TXT_TWO_PART, 1) == 1,
+                    logTxtIncludeRepoName = cursor.getIntOrDefault(COL_LOG_TXT_INCLUDE_REPO, 1) == 1,
+                    logTxtIncludeBuildName = cursor.getIntOrDefault(COL_LOG_TXT_INCLUDE_BUILD, 1) == 1,
+                    logTxtDefaultErrorOnly = cursor.getIntOrDefault(COL_LOG_TXT_DEFAULT_ERROR_ONLY, 1) == 1,
                     themeSettings = ThemeSettingsEntity(
                         themeMode = themeMode,
                         fontScale = cursor.getFloatOrDefault(COL_FONT_SCALE, 1.0f).coerceIn(0.8f, 1.4f),
@@ -708,6 +770,16 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_SYNC_UPLOADER_EXISTING, if (normalized.syncUploaderToExistingMode) 1 else 0)
             put(COL_AUTO_REFRESH_COOLDOWN, normalized.repoAutoRefreshCooldownSec.coerceIn(0, 120))
             put(COL_LAST_SELECTED_REPO, normalized.lastSelectedRepoFullName.trim())
+            put(COL_SMART_INCREMENTAL_REFRESH, if (normalized.enableSmartIncrementalRefresh) 1 else 0)
+            put(COL_REFRESH_PERCENT_LIMIT, if (normalized.enableRefreshPercentLimit) 1 else 0)
+            put(COL_REFRESH_LOAD_PERCENT, normalized.refreshLoadPercent.coerceIn(1, 100))
+            put(COL_FAST_VIRTUALIZED_LOGS, if (normalized.enableFastVirtualizedLogs) 1 else 0)
+            put(COL_ERROR_FIRST_LOG_SUMMARY, if (normalized.enableErrorFirstLogSummary) 1 else 0)
+            put(COL_LOG_TXT_DOWNLOAD, if (normalized.enableLogTxtDownload) 1 else 0)
+            put(COL_CONFIRM_LOG_TXT_TWO_PART, if (normalized.confirmLogTxtTwoPart) 1 else 0)
+            put(COL_LOG_TXT_INCLUDE_REPO, if (normalized.logTxtIncludeRepoName) 1 else 0)
+            put(COL_LOG_TXT_INCLUDE_BUILD, if (normalized.logTxtIncludeBuildName) 1 else 0)
+            put(COL_LOG_TXT_DEFAULT_ERROR_ONLY, if (normalized.logTxtDefaultErrorOnly) 1 else 0)
         }
         val rows = db.update(TABLE_CONFIG, values, "$COL_ID = 1", null)
         if (rows == 0) {
