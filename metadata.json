@@ -1,0 +1,8 @@
+{
+  "name": "AlisaGit",
+  "description": "AlisaGit by KruzenLab - Gandzar Developer. GitHub Cloud Repository Manager & Atomic Batch Uploader.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

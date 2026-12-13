@@ -1,0 +1,484 @@
+package dev.bagja.alisagit
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
+import dev.bagja.alisagit.ui.components.AlisaGitBottomNavBar
+import dev.bagja.alisagit.ui.components.AlisaGitTopAppBar
+import dev.bagja.alisagit.ui.components.LocalToastController
+import dev.bagja.alisagit.ui.components.ToastController
+import dev.bagja.alisagit.ui.components.ToastHost
+import dev.bagja.alisagit.ui.components.VerticalActionMenuSheet
+import dev.bagja.alisagit.ui.navigation.Screen
+import dev.bagja.alisagit.ui.screens.*
+import dev.bagja.alisagit.ui.screens.settings.*
+import dev.bagja.alisagit.ui.theme.KruzenGlassBackdrop
+import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
+import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.SqliteNexoraThemeController
+import dev.bagja.alisagit.ui.theme.XIYUUploaderTheme
+import dev.bagja.alisagit.ui.theme.toNexoraSettings
+import dev.bagja.alisagit.ui.theme.withNexoraSettings
+import dev.bagja.alisagit.util.IncomingShareHelper
+import dev.bagja.alisagit.util.NotificationHelper
+import dev.bagja.alisagit.util.OAuthHelper
+import dev.bagja.alisagit.viewmodel.AppStateViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+
+    private val appViewModel: AppStateViewModel by viewModels()
+    private val pendingDeepLink = MutableStateFlow<Uri?>(null)
+    private val pendingNavigateRoute = MutableStateFlow<String?>(null)
+    private val pendingSharedUris = MutableStateFlow<List<Uri>>(emptyList())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
+
+        setContent {
+            val appConfig by appViewModel.repository.dbHelper.configState.collectAsState()
+            XIYUUploaderTheme(themeSettings = appConfig.themeSettings) {
+                val palette = LocalKruzenPalette.current
+                val tokens = LocalKruzenUiTokens.current
+                val repository = appViewModel.repository
+                val currentUser by repository.currentUser.collectAsState()
+                val isDemoMode by repository.isDemoMode.collectAsState()
+                val rateLimit by repository.rateLimit.collectAsState()
+                val downloads by appViewModel.downloads.collectAsState()
+                val uploaderState by appViewModel.uploaderState.collectAsState()
+                val incomingUri by pendingDeepLink.collectAsState()
+                val incomingRoute by pendingNavigateRoute.collectAsState()
+                val sharedUris by pendingSharedUris.collectAsState()
+
+                val snackbarHostState = remember { SnackbarHostState() }
+                val toastController = remember { ToastController() }
+                val saveableStateHolder = rememberSaveableStateHolder()
+
+                var currentScreen by remember { mutableStateOf<Screen>(Screen.Dashboard) }
+                var showMenuSheet by remember { mutableStateOf(false) }
+
+                val isFullScreenSettingsSubPage = currentScreen in setOf(
+                    Screen.SettingsCredentials,
+                    Screen.SettingsAppearance,
+                    Screen.SettingsNetworkLogs,
+                    Screen.SettingsDatabase,
+                    Screen.SettingsSystemInfo
+                )
+
+                val stagedCount = remember(uploaderState.entries) {
+                    uploaderState.entries.count { it.isSelected }
+                }
+
+                // Clean CI/CD artifact cache when leaving CI/CD Monitor & run cooldown-guarded tab auto-refresh
+                LaunchedEffect(currentScreen) {
+                    if (currentScreen != Screen.CiCdMonitor) {
+                        appViewModel.clearCiCdCache()
+                    }
+                    appViewModel.onWorkspaceScreenEntered(currentScreen.route)
+                }
+
+                LaunchedEffect(incomingRoute) {
+                    incomingRoute?.let { route ->
+                        currentScreen = routeToScreen(route) ?: Screen.Dashboard
+                        pendingNavigateRoute.value = null
+                    }
+                }
+
+                LaunchedEffect(incomingUri) {
+                    incomingUri?.let { uri ->
+                        processOAuthRedirect(uri, toastController) {
+                            appViewModel.refreshDashboard()
+                            appViewModel.refreshExplorerRepos(resetPath = false)
+                            currentScreen = Screen.Dashboard
+                        }
+                        pendingDeepLink.value = null
+                    }
+                }
+
+                LaunchedEffect(sharedUris) {
+                    if (sharedUris.isNotEmpty()) {
+                        val urisToProcess = sharedUris
+                        pendingSharedUris.value = emptyList()
+                        currentScreen = Screen.Upload
+                        showMenuSheet = false
+                        appViewModel.enqueueIncomingSharedUris(
+                            uris = urisToProcess,
+                            onProgress = { stage, percent, detail ->
+                                toastController.showProgress(stage, percent, detail)
+                            },
+                            onComplete = { result ->
+                                val count = result.entries.size
+                                val firstName = result.entries.firstOrNull()?.path ?: "berkas"
+                                val skippedNote = if (result.skippedNames.isNotEmpty()) {
+                                    " (${result.skippedNames.size} dilewati)"
+                                } else ""
+                                toastController.showSuccess(
+                                    if (count == 1) {
+                                        "$firstName siap di antrean upload! Pilih repo lalu tekan Upload.$skippedNote"
+                                    } else {
+                                        "$count berkas siap di antrean upload! Pilih repo lalu tekan Upload.$skippedNote"
+                                    }
+                                )
+                            },
+                            onError = { err ->
+                                toastController.showError(err)
+                            }
+                        )
+                    }
+                }
+
+                if (currentScreen != Screen.Dashboard && !isFullScreenSettingsSubPage) {
+                    BackHandler {
+                        currentScreen = Screen.Dashboard
+                    }
+                }
+
+                CompositionLocalProvider(LocalToastController provides toastController) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        KruzenGlassBackdrop()
+
+                        Scaffold(
+                            modifier = Modifier.fillMaxSize(),
+                            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                            containerColor = if (tokens.isGlass) Color.Transparent else palette.cream,
+                            snackbarHost = { SnackbarHost(snackbarHostState) },
+                            topBar = {
+                                if (!isFullScreenSettingsSubPage) {
+                                    AlisaGitTopAppBar(
+                                        currentUser = currentUser,
+                                        isDemoMode = isDemoMode,
+                                        rateLimit = rateLimit,
+                                        onOpenMenu = { showMenuSheet = true },
+                                        onNavigate = { screen ->
+                                            currentScreen = screen
+                                        }
+                                    )
+                                }
+                            },
+                            bottomBar = {
+                                if (!isFullScreenSettingsSubPage) {
+                                    AlisaGitBottomNavBar(
+                                        currentScreen = currentScreen.route,
+                                        isMenuOpen = showMenuSheet,
+                                        stagedCount = stagedCount,
+                                        onNavigate = { screen ->
+                                            showMenuSheet = false
+                                            currentScreen = screen
+                                        },
+                                        onOpenMenu = { showMenuSheet = true }
+                                    )
+                                }
+                            }
+                        ) { innerPadding ->
+                            // Zero-reset navigation: saveable state + persistent AppStateViewModel
+                            saveableStateHolder.SaveableStateProvider(key = currentScreen.route) {
+                                when (currentScreen) {
+                                    Screen.Home -> HomeScreen(
+                                        currentUser = currentUser,
+                                        onNavigate = { currentScreen = it },
+                                        modifier = Modifier.padding(innerPadding)
+                                    )
+                                    Screen.Dashboard -> DashboardScreen(
+                                        appViewModel = appViewModel,
+                                        currentUser = currentUser,
+                                        onNavigate = { currentScreen = it },
+                                        modifier = Modifier.padding(innerPadding)
+                                    )
+                                    Screen.RepoExplorer -> RepoExplorerScreen(
+                                        appViewModel = appViewModel,
+                                        currentUser = currentUser,
+                                        onNavigate = { currentScreen = it },
+                                        modifier = Modifier.padding(innerPadding)
+                                    )
+                                    Screen.WorkflowRelease -> WorkflowReleaseScreen(
+                                        appViewModel = appViewModel,
+                                        currentUser = currentUser,
+                                        onNavigate = { currentScreen = it },
+                                        modifier = Modifier.padding(innerPadding)
+                                    )
+                                    Screen.CiCdMonitor -> CiCdMonitorScreen(
+                                        appViewModel = appViewModel,
+                                        onNavigateToSecrets = { repo ->
+                                            appViewModel.syncSelectedRepoToWorkflows(repo, tabIndex = 3)
+                                            currentScreen = Screen.WorkflowRelease
+                                        },
+                                        onNavigate = { currentScreen = it },
+                                        modifier = Modifier.padding(innerPadding)
+                                    )
+                                    Screen.Upload -> UploadScreen(
+                                        appViewModel = appViewModel,
+                                        currentUser = currentUser,
+                                        onNavigate = { currentScreen = it },
+                                        modifier = Modifier.padding(innerPadding)
+                                    )
+                                    Screen.Downloads -> DownloadsScreen(
+                                        appViewModel = appViewModel,
+                                        onNavigate = { currentScreen = it },
+                                        modifier = Modifier.padding(innerPadding)
+                                    )
+                                    Screen.Login -> LoginScreen(
+                                        repository = repository,
+                                        currentUser = currentUser,
+                                        onNavigate = { target ->
+                                            if (target == Screen.Dashboard) {
+                                                appViewModel.refreshDashboard()
+                                                appViewModel.refreshExplorerRepos(resetPath = false)
+                                            }
+                                            currentScreen = target
+                                        },
+                                        modifier = Modifier.padding(innerPadding)
+                                    )
+                                    Screen.SettingsHub -> SettingsHubScreen(
+                                        repository = repository,
+                                        currentUser = currentUser,
+                                        onNavigate = { currentScreen = it },
+                                        onLogoutConfirmed = {
+                                            repository.logout()
+                                            toastController.showInfo("Sesi GitHub diputuskan.")
+                                            currentScreen = Screen.Login
+                                        },
+                                        modifier = Modifier.padding(innerPadding)
+                                    )
+                                    Screen.SettingsCredentials -> SettingsCredentialsScreen(
+                                        repository = repository,
+                                        onBack = { currentScreen = Screen.SettingsHub },
+                                        appViewModel = appViewModel,
+                                        modifier = Modifier
+                                            .padding(innerPadding)
+                                            .navigationBarsPadding()
+                                    )
+                                    Screen.SettingsAppearance -> SettingsAppearanceScreen(
+                                        repository = repository,
+                                        onNavigate = { currentScreen = it },
+                                        onBack = { currentScreen = Screen.SettingsHub },
+                                        modifier = Modifier
+                                            .padding(innerPadding)
+                                            .navigationBarsPadding()
+                                    )
+                                    Screen.SettingsNetworkLogs -> SettingsNetworkLogsScreen(
+                                        repository = repository,
+                                        onNavigate = { currentScreen = it },
+                                        onBack = { currentScreen = Screen.SettingsHub },
+                                        modifier = Modifier
+                                            .padding(innerPadding)
+                                            .navigationBarsPadding()
+                                    )
+                                    Screen.SettingsDatabase -> SettingsDatabaseScreen(
+                                        repository = repository,
+                                        onBack = { currentScreen = Screen.SettingsHub },
+                                        modifier = Modifier
+                                            .padding(innerPadding)
+                                            .navigationBarsPadding()
+                                    )
+                                    Screen.SettingsSystemInfo -> SettingsSystemInfoScreen(
+                                        repository = repository,
+                                        currentUser = currentUser,
+                                        onLogoutConfirmed = {
+                                            repository.logout()
+                                            toastController.showInfo("Sesi GitHub diputuskan.")
+                                            currentScreen = Screen.Login
+                                        },
+                                        onBack = { currentScreen = Screen.SettingsHub },
+                                        modifier = Modifier
+                                            .padding(innerPadding)
+                                            .navigationBarsPadding()
+                                    )
+                                    Screen.Appearance -> {
+                                        val nxController = remember(appConfig.themeSettings) {
+                                            SqliteNexoraThemeController(
+                                                settings = appConfig.themeSettings.toNexoraSettings(),
+                                                onPersist = { updatedNx ->
+                                                    lifecycleScope.launch {
+                                                        val latest = repository.dbHelper.configState.value
+                                                        repository.dbHelper.saveConfig(
+                                                            latest.copy(
+                                                                themeSettings = latest.themeSettings.withNexoraSettings(
+                                                                    nx = updatedNx,
+                                                                    nexoraEnabled = true
+                                                                )
+                                                            )
+                                                        )
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        NexoraAppearanceScreen(
+                                            controller = nxController,
+                                            nexoraBridgeEnabled = appConfig.themeSettings.nexoraEnabled,
+                                            onToggleNexoraBridge = { enabled ->
+                                                lifecycleScope.launch {
+                                                    val latest = repository.dbHelper.configState.value
+                                                    repository.dbHelper.saveConfig(
+                                                        latest.copy(
+                                                            themeSettings = latest.themeSettings.copy(nexoraEnabled = enabled)
+                                                        )
+                                                    )
+                                                }
+                                            },
+                                            onBack = { currentScreen = Screen.SettingsAppearance },
+                                            modifier = Modifier.padding(innerPadding)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (showMenuSheet) {
+                            VerticalActionMenuSheet(
+                                currentScreen = currentScreen.route,
+                                currentUser = currentUser,
+                                isDemoMode = isDemoMode,
+                                rateLimit = rateLimit,
+                                downloadsCount = downloads.size,
+                                themeSettings = appConfig.themeSettings,
+                                onUpdateThemeSettings = { updatedTheme ->
+                                    lifecycleScope.launch {
+                                        repository.dbHelper.saveConfig(
+                                            appConfig.copy(themeSettings = updatedTheme)
+                                        )
+                                    }
+                                },
+                                onNavigate = { screen ->
+                                    showMenuSheet = false
+                                    currentScreen = screen
+                                },
+                                onLogoutConfirmed = {
+                                    repository.logout()
+                                    toastController.showInfo("Sesi GitHub diputuskan.")
+                                    currentScreen = Screen.Login
+                                },
+                                onDismiss = { showMenuSheet = false }
+                            )
+                        }
+
+                        ToastHost(
+                            controller = toastController,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = if (isFullScreenSettingsSubPage) 72.dp else 90.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+
+        if (IncomingShareHelper.isShareOrViewIntent(intent)) {
+            val uris = IncomingShareHelper.extractUrisFromIntent(intent)
+            if (uris.isNotEmpty()) {
+                pendingSharedUris.value = uris
+                intent.action = null
+                intent.data = null
+                intent.clipData = null
+                intent.removeExtra(Intent.EXTRA_STREAM)
+                return
+            }
+        }
+
+        intent.data?.let { uri ->
+            handleDeepLink(uri)
+        }
+        val targetRoute = intent.getStringExtra(NotificationHelper.EXTRA_NAVIGATE_TO)
+        if (!targetRoute.isNullOrBlank()) {
+            pendingNavigateRoute.value = targetRoute
+            intent.removeExtra(NotificationHelper.EXTRA_NAVIGATE_TO)
+        }
+    }
+
+    private fun handleDeepLink(uri: Uri) {
+        if ((uri.scheme == "kruzenlab" || uri.scheme == "xiyu") && uri.host == "oauth-callback") {
+            pendingDeepLink.value = uri
+        }
+    }
+
+    private fun processOAuthRedirect(
+        uri: Uri,
+        toastController: ToastController,
+        onSuccess: () -> Unit
+    ) {
+        val code = uri.getQueryParameter("code")
+        val accessToken = uri.getQueryParameter("access_token")
+        val error = uri.getQueryParameter("error_description") ?: uri.getQueryParameter("error")
+
+        if (!error.isNullOrBlank()) {
+            toastController.showError("Gagal otorisasi GitHub: $error")
+            return
+        }
+
+        if (!accessToken.isNullOrBlank()) {
+            lifecycleScope.launch {
+                appViewModel.repository.loginWithToken(accessToken, isOAuth = true).fold(
+                    onSuccess = { profile ->
+                        toastController.showSuccess("Berhasil masuk sebagai @${profile.login} via Chrome!")
+                        onSuccess()
+                    },
+                    onFailure = { err ->
+                        toastController.showError("Gagal memuat profil: ${err.localizedMessage}")
+                    }
+                )
+            }
+            return
+        }
+
+        if (!code.isNullOrBlank()) {
+            val clientId = OAuthHelper.getClientId(this)
+            val clientSecret = OAuthHelper.getClientSecret(this)
+
+            lifecycleScope.launch {
+                toastController.showProgress("Menukarkan kode otorisasi GitHub...", 35)
+                OAuthHelper.exchangeCodeForToken(clientId, clientSecret, code).fold(
+                    onSuccess = { token ->
+                        toastController.showProgress("Memuat profil GitHub...", 75)
+                        appViewModel.repository.loginWithToken(token, isOAuth = true).fold(
+                            onSuccess = { profile ->
+                                toastController.showSuccess("Berhasil masuk sebagai @${profile.login} via Chrome!")
+                                onSuccess()
+                            },
+                            onFailure = { err ->
+                                toastController.showError("Gagal memuat profil: ${err.localizedMessage}")
+                            }
+                        )
+                    },
+                    onFailure = { err ->
+                        toastController.showError("Gagal tukar kode OAuth: ${err.localizedMessage}")
+                    }
+                )
+            }
+        }
+    }
+}
