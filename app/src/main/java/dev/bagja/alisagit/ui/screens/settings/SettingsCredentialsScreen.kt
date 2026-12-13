@@ -376,6 +376,18 @@ fun SettingsCredentialsScreen(
                 }
             )
 
+            // 1D. Quick Upload, ZIP Confirmation, Wrap to Folder, Inline File Manager & About Screen Checkboxes
+            UploadAndAboutSettingsCard(
+                configState = configState,
+                onUpdateConfig = { transform ->
+                    if (appViewModel != null) {
+                        appViewModel.updateRepoSyncPreferences(transform)
+                    } else {
+                        updateConfigImmediate(transform)
+                    }
+                }
+            )
+
             // 2. Master Feature Control Toggles (10 Safety Switches)
             SettingsSectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

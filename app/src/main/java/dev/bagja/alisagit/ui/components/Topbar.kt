@@ -346,66 +346,92 @@ fun VerticalActionMenuSheet(
     onUpdateThemeSettings: (ThemeSettingsEntity) -> Unit,
     onNavigate: (Screen) -> Unit,
     onLogoutConfirmed: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    enableAboutMenuShortcut: Boolean = true
 ) {
     val palette = LocalKruzenPalette.current
     val tokens = LocalKruzenUiTokens.current
     var showThemePopup by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
 
-    val menuItems = remember(downloadsCount) {
-        listOf(
-            MenuActionItem(
-                title = "Dashboard & Repo Manager",
-                subtitle = "Kelola repositori & ringkasan akun",
-                icon = Icons.Default.SpaceDashboard,
-                screen = Screen.Dashboard,
-                testTag = "menu_item_dashboard"
-            ),
-            MenuActionItem(
-                title = "Atomic Batch Uploader",
-                subtitle = "Unggah ZIP/folder dengan single-tree commit",
-                icon = Icons.Default.CloudUpload,
-                screen = Screen.Upload,
-                testTag = "menu_item_upload"
-            ),
-            MenuActionItem(
-                title = "Files CRUD Editor",
-                subtitle = "Tambah, edit, hapus file langsung di GitHub",
-                icon = Icons.Default.Folder,
-                screen = Screen.RepoExplorer,
-                testTag = "menu_item_files"
-            ),
-            MenuActionItem(
-                title = "Workflows & Releases",
-                subtitle = "Actions YAML, build APK & binary releases",
-                icon = Icons.Default.PlayCircle,
-                screen = Screen.WorkflowRelease,
-                testTag = "menu_item_workflows"
-            ),
-            MenuActionItem(
-                title = "CI/CD Workflows Monitor",
-                subtitle = "Pantau status & log GitHub Actions",
-                icon = Icons.Default.MonitorHeart,
-                screen = Screen.CiCdMonitor,
-                testTag = "menu_item_cicd"
-            ),
-            MenuActionItem(
-                title = "Downloads Manager",
-                subtitle = "Riwayat & antrean unduhan",
-                icon = Icons.Default.Download,
-                screen = Screen.Downloads,
-                testTag = "menu_item_downloads",
-                badgeText = if (downloadsCount > 0) "$downloadsCount" else null
-            ),
-            MenuActionItem(
-                title = "Pengaturan & Control Center",
-                subtitle = "Kredensial, tema, log API, SQLite & info sistem",
-                icon = Icons.Default.Tune,
-                screen = Screen.SettingsHub,
-                testTag = "menu_item_settings"
+    val menuItems = remember(downloadsCount, enableAboutMenuShortcut) {
+        buildList {
+            add(
+                MenuActionItem(
+                    title = "Dashboard & Repo Manager",
+                    subtitle = "Kelola repositori & ringkasan akun",
+                    icon = Icons.Default.SpaceDashboard,
+                    screen = Screen.Dashboard,
+                    testTag = "menu_item_dashboard"
+                )
             )
-        )
+            add(
+                MenuActionItem(
+                    title = "Atomic Batch Uploader",
+                    subtitle = "Unggah ZIP/folder dengan single-tree commit",
+                    icon = Icons.Default.CloudUpload,
+                    screen = Screen.Upload,
+                    testTag = "menu_item_upload"
+                )
+            )
+            add(
+                MenuActionItem(
+                    title = "Files CRUD Editor",
+                    subtitle = "Tambah, edit, hapus file langsung di GitHub",
+                    icon = Icons.Default.Folder,
+                    screen = Screen.RepoExplorer,
+                    testTag = "menu_item_files"
+                )
+            )
+            add(
+                MenuActionItem(
+                    title = "Workflows & Releases",
+                    subtitle = "Actions YAML, build APK & binary releases",
+                    icon = Icons.Default.PlayCircle,
+                    screen = Screen.WorkflowRelease,
+                    testTag = "menu_item_workflows"
+                )
+            )
+            add(
+                MenuActionItem(
+                    title = "CI/CD Workflows Monitor",
+                    subtitle = "Pantau status & log GitHub Actions",
+                    icon = Icons.Default.MonitorHeart,
+                    screen = Screen.CiCdMonitor,
+                    testTag = "menu_item_cicd"
+                )
+            )
+            add(
+                MenuActionItem(
+                    title = "Downloads Manager",
+                    subtitle = "Riwayat & antrean unduhan",
+                    icon = Icons.Default.Download,
+                    screen = Screen.Downloads,
+                    testTag = "menu_item_downloads",
+                    badgeText = if (downloadsCount > 0) "$downloadsCount" else null
+                )
+            )
+            add(
+                MenuActionItem(
+                    title = "Pengaturan & Control Center",
+                    subtitle = "Kredensial, tema, log API, SQLite & info sistem",
+                    icon = Icons.Default.Tune,
+                    screen = Screen.SettingsHub,
+                    testTag = "menu_item_settings"
+                )
+            )
+            if (enableAboutMenuShortcut) {
+                add(
+                    MenuActionItem(
+                        title = "Tentang Aplikasi",
+                        subtitle = "Kreator Gandzar, identitas AlisaGit & Base XIYU",
+                        icon = Icons.Default.AutoAwesome,
+                        screen = Screen.About,
+                        testTag = "menu_item_about"
+                    )
+                )
+            }
+        }
     }
 
     ModalBottomSheet(

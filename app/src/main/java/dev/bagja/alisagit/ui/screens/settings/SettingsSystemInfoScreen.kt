@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.bagja.alisagit.BuildConfig
 import dev.bagja.alisagit.data.database.AppDatabaseHelper
 import dev.bagja.alisagit.data.model.UserProfile
 import dev.bagja.alisagit.data.repository.GitHubRepository
@@ -141,7 +142,7 @@ fun SettingsSystemInfoScreen(
                 SettingsInfoRow("Aplikasi", "AlisaGit (BY KRUZENLAB - GANDZAR DEVELOPER)", palette)
                 SettingsInfoRow("Package / App ID", "dev.bagja.alisagit", palette)
                 SettingsInfoRow("Skema Callback OAuth", "kruzenlab://oauth-callback", palette)
-                SettingsInfoRow("Versi APK", "1.0.0 (Release-Ready)", palette)
+                SettingsInfoRow("Versi APK", "${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})", palette)
                 SettingsInfoRow("Perangkat", "${Build.MANUFACTURER} ${Build.MODEL}", palette)
                 SettingsInfoRow("Versi Android", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})", palette)
                 SettingsInfoRow("Database Backend", "${AppDatabaseHelper.DATABASE_NAME} (v${AppDatabaseHelper.DATABASE_VERSION})", palette)

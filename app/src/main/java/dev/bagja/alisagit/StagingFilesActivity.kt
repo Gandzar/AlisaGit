@@ -47,6 +47,7 @@ import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.util.ExplorerSortMode
 import dev.bagja.alisagit.util.RepoTreeUtils
+import dev.bagja.alisagit.util.StagingOperationsHelper
 import dev.bagja.alisagit.util.ZipExtractor
 import dev.bagja.alisagit.viewmodel.AppStateViewModel
 import kotlinx.coroutines.Dispatchers
@@ -151,13 +152,28 @@ class StagingFilesActivity : ComponentActivity() {
             var editTargetEntry by remember { mutableStateOf<Pair<FileEntry, ByteArray>?>(null) }
             var imagePreviewEntry by remember { mutableStateOf<FileEntry?>(null) }
             var mediaPreviewEntry by remember { mutableStateOf<FileEntry?>(null) }
+            var showWrapFolderDialog by remember { mutableStateOf(false) }
             var showNewFolderDialog by remember { mutableStateOf(false) }
             var showNewFileDialog by remember { mutableStateOf(false) }
             var showFabMenu by remember { mutableStateOf(false) }
             var itemToRename by remember { mutableStateOf<FileEntry?>(null) }
             var itemToCopy by remember { mutableStateOf<FileEntry?>(null) }
             var itemToMove by remember { mutableStateOf<FileEntry?>(null) }
+            var folderToRename by remember { mutableStateOf<StagingFolderRow?>(null) }
+            var folderToCopy by remember { mutableStateOf<StagingFolderRow?>(null) }
+            var folderToMove by remember { mutableStateOf<StagingFolderRow?>(null) }
             var folderToDelete by remember { mutableStateOf<StagingFolderRow?>(null) }
+
+            val rootLooseCount = remember(entries) { StagingOperationsHelper.countRootLooseFiles(entries) }
+            val firstRootLooseSample = remember(entries) {
+                entries.firstOrNull { StagingOperationsHelper.isLooseRootFile(it.path) }?.path
+            }
+            val existingTopFolders = remember(entries) {
+                entries.mapNotNull { entry ->
+                    val clean = StagingOperationsHelper.cleanRelativePath(entry.path)
+                    if (clean.contains('/')) clean.substringBefore('/') else null
+                }.distinct().sorted()
+            }
 
             BackHandler(enabled = viewMode == VIEW_MODE_DIR && currentPath.isNotBlank()) {
                 currentPath = if (currentPath.contains('/')) currentPath.substringBeforeLast('/') else ""
@@ -640,6 +656,17 @@ class StagingFilesActivity : ComponentActivity() {
                                                     showNewFolderDialog = true
                                                 }
                                             )
+                                            if (appConfig.enableWrapToFolderAction && rootLooseCount > 0) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Bungkus File Root ($rootLooseCount)") },
+                                                    leadingIcon = { Icon(Icons.Default.DriveFolderUpload, null, tint = palette.rose) },
+                                                    onClick = {
+                                                        showFabMenu = false
+                                                        showWrapFolderDialog = true
+                                                    },
+                                                    modifier = Modifier.testTag("staging_fab_wrap_root_item")
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -684,6 +711,17 @@ class StagingFilesActivity : ComponentActivity() {
                                                 ),
                                                 shape = RoundedCornerShape(12.dp),
                                                 modifier = Modifier.testTag("staging_mode_$modeKey")
+                                            )
+                                        }
+                                        if (appConfig.enableWrapToFolderAction && rootLooseCount > 0) {
+                                            AssistChip(
+                                                onClick = { showWrapFolderDialog = true },
+                                                leadingIcon = {
+                                                    Icon(Icons.Default.DriveFolderUpload, contentDescription = null, tint = palette.rose, modifier = Modifier.size(15.dp))
+                                                },
+                                                label = { Text("Bungkus Root ($rootLooseCount)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = palette.rose) },
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.testTag("staging_wrap_root_chip")
                                             )
                                         }
                                     }
@@ -1054,6 +1092,38 @@ class StagingFilesActivity : ComponentActivity() {
                                                                     }
                                                                     DropdownMenu(expanded = fMenu, onDismissRequest = { fMenu = false }) {
                                                                         DropdownMenuItem(
+                                                                            text = { Text("Buka Folder") },
+                                                                            leadingIcon = { Icon(Icons.Default.FolderOpen, null) },
+                                                                            onClick = {
+                                                                                fMenu = false
+                                                                                currentPath = folder.fullPath
+                                                                            }
+                                                                        )
+                                                                        DropdownMenuItem(
+                                                                            text = { Text("Ubah Nama Folder") },
+                                                                            leadingIcon = { Icon(Icons.Default.DriveFileRenameOutline, null) },
+                                                                            onClick = {
+                                                                                fMenu = false
+                                                                                folderToRename = folder
+                                                                            }
+                                                                        )
+                                                                        DropdownMenuItem(
+                                                                            text = { Text("Salin Folder ke...") },
+                                                                            leadingIcon = { Icon(Icons.Default.FileCopy, null) },
+                                                                            onClick = {
+                                                                                fMenu = false
+                                                                                folderToCopy = folder
+                                                                            }
+                                                                        )
+                                                                        DropdownMenuItem(
+                                                                            text = { Text("Pindahkan Folder ke...") },
+                                                                            leadingIcon = { Icon(Icons.Default.DriveFileMove, null) },
+                                                                            onClick = {
+                                                                                fMenu = false
+                                                                                folderToMove = folder
+                                                                            }
+                                                                        )
+                                                                        DropdownMenuItem(
                                                                             text = { Text("Ekspor Folder sebagai ZIP", fontWeight = FontWeight.SemiBold) },
                                                                             leadingIcon = { Icon(Icons.Default.FolderZip, null, tint = palette.rose) },
                                                                             onClick = {
@@ -1062,14 +1132,6 @@ class StagingFilesActivity : ComponentActivity() {
                                                                                 exportFolderZipLauncher.launch("${folder.name}.zip")
                                                                             },
                                                                             modifier = Modifier.testTag("staging_folder_zip_${folder.name}")
-                                                                        )
-                                                                        DropdownMenuItem(
-                                                                            text = { Text("Buka Folder") },
-                                                                            leadingIcon = { Icon(Icons.Default.FolderOpen, null) },
-                                                                            onClick = {
-                                                                                fMenu = false
-                                                                                currentPath = folder.fullPath
-                                                                            }
                                                                         )
                                                                         DropdownMenuItem(
                                                                             text = { Text("Pilih Semua di Folder") },
@@ -1150,35 +1212,87 @@ class StagingFilesActivity : ComponentActivity() {
                             }
                         }
 
+                        // Wrap Root Loose Files Dialog
+                        if (showWrapFolderDialog) {
+                            WrapToFolderDialog(
+                                rootLooseCount = rootLooseCount,
+                                sampleFileName = firstRootLooseSample,
+                                onConfirmWrap = { targetFolder ->
+                                    showWrapFolderDialog = false
+                                    appViewModel.wrapRootLooseFilesIntoFolder(targetFolder).fold(
+                                        onSuccess = { res ->
+                                            currentPath = res.destinationFolder
+                                            toastController.showSuccess("${res.movedCount} file root dibungkus ke folder '${res.destinationFolder}/'")
+                                        },
+                                        onFailure = { err ->
+                                            toastController.showError(err.localizedMessage ?: "Gagal membungkus file root")
+                                        }
+                                    )
+                                },
+                                onDismiss = { showWrapFolderDialog = false }
+                            )
+                        }
+
+                        // Rename / Copy / Move Folder Dialogs
+                        if (folderToRename != null) {
+                            val target = folderToRename!!
+                            RenameStagedItemDialog(
+                                title = "Ubah Nama Folder",
+                                initialName = target.name,
+                                label = "Nama Folder Baru",
+                                onConfirm = { newName ->
+                                    folderToRename = null
+                                    appViewModel.renameStagedFolder(target.fullPath, newName).fold(
+                                        onSuccess = { res ->
+                                            if (currentPath == target.fullPath) currentPath = res.destinationFolder
+                                            toastController.showSuccess("Folder diubah menjadi '${res.destinationFolder}/' (${res.movedCount} file)")
+                                        },
+                                        onFailure = { err ->
+                                            toastController.showError(err.localizedMessage ?: "Gagal mengubah nama folder")
+                                        }
+                                    )
+                                },
+                                onDismiss = { folderToRename = null }
+                            )
+                        }
+
+                        if (folderToCopy != null || folderToMove != null) {
+                            val target = folderToCopy ?: folderToMove!!
+                            val isCopy = folderToCopy != null
+                            CopyMoveStagedItemDialog(
+                                isCopy = isCopy,
+                                isFolder = true,
+                                itemLabel = "${target.fullPath}/ (${target.fileCount} file)",
+                                initialDestFolder = "",
+                                existingFolders = existingTopFolders.filterNot { it == target.name },
+                                onConfirm = { dest ->
+                                    folderToCopy = null
+                                    folderToMove = null
+                                    appViewModel.copyOrMoveStagedFolder(target.fullPath, dest, isCopy).fold(
+                                        onSuccess = { res ->
+                                            toastController.showSuccess("Folder ${if (isCopy) "disalin" else "dipindahkan"} ke '${res.destinationFolder}/'")
+                                        },
+                                        onFailure = { err ->
+                                            toastController.showError(err.localizedMessage ?: "Gagal memproses folder")
+                                        }
+                                    )
+                                },
+                                onDismiss = { folderToCopy = null; folderToMove = null }
+                            )
+                        }
+
                         // Confirm Delete Folder
                         if (folderToDelete != null) {
                             val targetFolder = folderToDelete!!
-                            AlertDialog(
-                                onDismissRequest = { folderToDelete = null },
-                                title = { Text("Hapus Folder dari Staging?", fontWeight = FontWeight.Bold) },
-                                text = {
-                                    Text("Seluruh ${targetFolder.fileCount} berkas di dalam '${targetFolder.fullPath}/' akan dihapus dari staging.")
+                            DeleteStagedFolderConfirmDialog(
+                                folderPath = targetFolder.fullPath,
+                                fileCount = targetFolder.fileCount,
+                                onConfirm = {
+                                    val removedCount = appViewModel.deleteStagedFolder(targetFolder.fullPath)
+                                    folderToDelete = null
+                                    toastController.showSuccess("Folder ${targetFolder.fullPath}/ ($removedCount file) dihapus")
                                 },
-                                confirmButton = {
-                                    Button(
-                                        onClick = {
-                                            val prefix = "${targetFolder.fullPath}/"
-                                            val remaining = entries.filterNot {
-                                                val clean = it.path.replace("\\", "/").trimStart('/')
-                                                clean.startsWith(prefix) || clean == targetFolder.fullPath
-                                            }
-                                            appViewModel.repository.dbHelper.replaceAllStagedFiles(remaining)
-                                            folderToDelete = null
-                                            toastController.showSuccess("Folder ${targetFolder.fullPath}/ dihapus")
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                                    ) {
-                                        Text("Hapus")
-                                    }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { folderToDelete = null }) { Text("Batal") }
-                                }
+                                onDismiss = { folderToDelete = null }
                             )
                         }
 

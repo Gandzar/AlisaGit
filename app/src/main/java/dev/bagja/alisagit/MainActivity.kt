@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
                 val saveableStateHolder = rememberSaveableStateHolder()
 
                 var currentScreen by remember { mutableStateOf<Screen>(Screen.Dashboard) }
+                var aboutReturnScreen by remember { mutableStateOf<Screen>(Screen.Dashboard) }
                 var showMenuSheet by remember { mutableStateOf(false) }
 
                 val isFullScreenSettingsSubPage = currentScreen in setOf(
@@ -88,7 +89,8 @@ class MainActivity : ComponentActivity() {
                     Screen.SettingsAppearance,
                     Screen.SettingsNetworkLogs,
                     Screen.SettingsDatabase,
-                    Screen.SettingsSystemInfo
+                    Screen.SettingsSystemInfo,
+                    Screen.About
                 )
 
                 val stagedCount = remember(uploaderState.entries) {
@@ -129,6 +131,7 @@ class MainActivity : ComponentActivity() {
                         showMenuSheet = false
                         appViewModel.enqueueIncomingSharedUris(
                             uris = urisToProcess,
+                            sourceLabel = "Quick Upload (Share)",
                             onProgress = { stage, percent, detail ->
                                 toastController.showProgress(stage, percent, detail)
                             },
@@ -144,6 +147,12 @@ class MainActivity : ComponentActivity() {
                                     } else {
                                         "$count berkas siap di antrean upload! Pilih repo lalu tekan Upload.$skippedNote"
                                     }
+                                )
+                            },
+                            onZipAwaitingChoice = { zipCount ->
+                                toastController.showInfo(
+                                    if (zipCount == 1) "File .zip diterima. Pilih Upload ZIP Utuh atau Ekstrak Dulu."
+                                    else "$zipCount file .zip menunggu konfirmasi: Upload Utuh atau Ekstrak."
                                 )
                             },
                             onError = { err ->
@@ -257,7 +266,12 @@ class MainActivity : ComponentActivity() {
                                     Screen.SettingsHub -> SettingsHubScreen(
                                         repository = repository,
                                         currentUser = currentUser,
-                                        onNavigate = { currentScreen = it },
+                                        onNavigate = { target ->
+                                            if (target == Screen.About) {
+                                                aboutReturnScreen = Screen.SettingsHub
+                                            }
+                                            currentScreen = target
+                                        },
                                         onLogoutConfirmed = {
                                             repository.logout()
                                             toastController.showInfo("Sesi GitHub diputuskan.")
@@ -305,6 +319,13 @@ class MainActivity : ComponentActivity() {
                                             currentScreen = Screen.Login
                                         },
                                         onBack = { currentScreen = Screen.SettingsHub },
+                                        modifier = Modifier
+                                            .padding(innerPadding)
+                                            .navigationBarsPadding()
+                                    )
+                                    Screen.About -> AboutScreen(
+                                        appConfig = appConfig,
+                                        onBack = { currentScreen = aboutReturnScreen },
                                         modifier = Modifier
                                             .padding(innerPadding)
                                             .navigationBarsPadding()
@@ -366,6 +387,9 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onNavigate = { screen ->
                                     showMenuSheet = false
+                                    if (screen == Screen.About) {
+                                        aboutReturnScreen = currentScreen
+                                    }
                                     currentScreen = screen
                                 },
                                 onLogoutConfirmed = {
@@ -373,7 +397,8 @@ class MainActivity : ComponentActivity() {
                                     toastController.showInfo("Sesi GitHub diputuskan.")
                                     currentScreen = Screen.Login
                                 },
-                                onDismiss = { showMenuSheet = false }
+                                onDismiss = { showMenuSheet = false },
+                                enableAboutMenuShortcut = appConfig.enableAboutMenuShortcut
                             )
                         }
 

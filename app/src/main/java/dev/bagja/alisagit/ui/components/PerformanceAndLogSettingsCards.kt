@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.*
@@ -313,3 +314,89 @@ fun AccelerationAndLogSettingsCards(
         }
     }
 }
+
+@Composable
+fun UploadAndAboutSettingsCard(
+    configState: AppConfigEntity,
+    onUpdateConfig: ((AppConfigEntity) -> AppConfigEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalKruzenPalette.current
+
+    SettingsSectionCard(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Default.CloudUpload, contentDescription = null, tint = palette.rose, modifier = Modifier.size(22.dp))
+            Text(
+                text = "Upload, ZIP, File Manager & Tentang Aplikasi",
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = palette.dark
+            )
+        }
+        ThinHighlightText(
+            text = "Semua perilaku Quick Upload, dialog konfirmasi .zip, Bungkus Folder Baru, Manajemen File, & halaman Tentang Aplikasi dapat disesuaikan via checkbox.",
+            color = palette.textMuted
+        )
+
+        RepoSyncCheckboxRow(
+            title = "Dialog Konfirmasi File ZIP (Quick Upload & Biasa)",
+            subtitle = "Saat file .zip dipilih atau dibagikan, tampilkan pilihan 'Upload ZIP Utuh' atau 'Ekstrak Dulu Baru Upload'.",
+            checked = configState.confirmZipArchiveChoice,
+            onCheckedChange = { checked ->
+                onUpdateConfig { it.copy(confirmZipArchiveChoice = checked) }
+            },
+            testTagName = "settings_checkbox_confirm_zip_choice"
+        )
+
+        RepoSyncCheckboxRow(
+            title = "Default Ekstrak ZIP Saat Konfirmasi Nonaktif",
+            subtitle = "Jika dialog konfirmasi ZIP dimatikan, ekstrak isi .zip otomatis (OFF = unggah sebagai file .zip utuh).",
+            checked = configState.defaultExtractZipWhenPromptOff,
+            onCheckedChange = { checked ->
+                onUpdateConfig { it.copy(defaultExtractZipWhenPromptOff = checked) }
+            },
+            testTagName = "settings_checkbox_default_extract_zip"
+        )
+
+        RepoSyncCheckboxRow(
+            title = "Aktifkan Tombol Bungkus ke Folder Baru",
+            subtitle = "Tampilkan tombol 'Bungkus Root' untuk membungkus file lepas di root ke dalam satu folder baru.",
+            checked = configState.enableWrapToFolderAction,
+            onCheckedChange = { checked ->
+                onUpdateConfig { it.copy(enableWrapToFolderAction = checked) }
+            },
+            testTagName = "settings_checkbox_wrap_to_folder"
+        )
+
+        RepoSyncCheckboxRow(
+            title = "Manajemen File Inline Lengkap di Upload & Quick Upload",
+            subtitle = "Sediakan Pindah, Salin, Rename, Hapus, Duplikat, Editor & Preview identik langsung di layar Upload.",
+            checked = configState.enableInlineUploadFileManager,
+            onCheckedChange = { checked ->
+                onUpdateConfig { it.copy(enableInlineUploadFileManager = checked) }
+            },
+            testTagName = "settings_checkbox_inline_file_manager"
+        )
+
+        RepoSyncCheckboxRow(
+            title = "Pintasan Tentang Aplikasi di Menu Utama",
+            subtitle = "Tampilkan entri 'Tentang Aplikasi' di Menu Utama agar bisa dibuka cepat dari layar mana saja.",
+            checked = configState.enableAboutMenuShortcut,
+            onCheckedChange = { checked ->
+                onUpdateConfig { it.copy(enableAboutMenuShortcut = checked) }
+            },
+            testTagName = "settings_checkbox_about_menu_shortcut"
+        )
+
+        RepoSyncCheckboxRow(
+            title = "Tampilkan Kartu Base & Inspirasi Proyek (AiraeXiyu)",
+            subtitle = "Sertakan kartu atribusi & tautan repositori sumber XIYU-GITHUB-UPLOADER di halaman Tentang Aplikasi.",
+            checked = configState.showAboutBaseInspirationCard,
+            onCheckedChange = { checked ->
+                onUpdateConfig { it.copy(showAboutBaseInspirationCard = checked) }
+            },
+            testTagName = "settings_checkbox_about_base_card"
+        )
+    }
+}
+

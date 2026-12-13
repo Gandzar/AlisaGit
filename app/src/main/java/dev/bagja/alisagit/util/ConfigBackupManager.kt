@@ -49,6 +49,12 @@ object ConfigBackupManager {
             logTxtIncludeRepoName = config.logTxtIncludeRepoName,
             logTxtIncludeBuildName = config.logTxtIncludeBuildName,
             logTxtDefaultErrorOnly = config.logTxtDefaultErrorOnly,
+            confirmZipArchiveChoice = config.confirmZipArchiveChoice,
+            defaultExtractZipWhenPromptOff = config.defaultExtractZipWhenPromptOff,
+            enableWrapToFolderAction = config.enableWrapToFolderAction,
+            enableInlineUploadFileManager = config.enableInlineUploadFileManager,
+            enableAboutMenuShortcut = config.enableAboutMenuShortcut,
+            showAboutBaseInspirationCard = config.showAboutBaseInspirationCard,
             themeSettings = config.themeSettings,
             webhooks = webhooks
         )
@@ -118,6 +124,12 @@ object ConfigBackupManager {
             logTxtIncludeRepoName = backup.logTxtIncludeRepoName,
             logTxtIncludeBuildName = backup.logTxtIncludeBuildName,
             logTxtDefaultErrorOnly = backup.logTxtDefaultErrorOnly,
+            confirmZipArchiveChoice = backup.confirmZipArchiveChoice,
+            defaultExtractZipWhenPromptOff = backup.defaultExtractZipWhenPromptOff,
+            enableWrapToFolderAction = backup.enableWrapToFolderAction,
+            enableInlineUploadFileManager = backup.enableInlineUploadFileManager,
+            enableAboutMenuShortcut = backup.enableAboutMenuShortcut,
+            showAboutBaseInspirationCard = backup.showAboutBaseInspirationCard,
             themeSettings = backup.themeSettings
         )
     }

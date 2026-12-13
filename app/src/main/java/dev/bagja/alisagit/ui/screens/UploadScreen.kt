@@ -51,6 +51,7 @@ import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.navigation.Screen
 import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.util.FolderImporter
+import dev.bagja.alisagit.util.StagingOperationsHelper
 import dev.bagja.alisagit.util.WorkflowTemplateGenerator
 import dev.bagja.alisagit.util.ZipExtractor
 import dev.bagja.alisagit.viewmodel.AppStateViewModel
@@ -58,19 +59,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.URL
 
 enum class SourceMode {
     ARCHIVE, SAMPLE, LINK, PASTE
 }
-
-private data class PendingImportBatch(
-    val entries: List<FileEntry>,
-    val archiveName: String?,
-    val folderName: String?,
-    val sourceModeName: String?,
-    val conflictingPaths: List<String>
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,6 +82,10 @@ fun UploadScreen(
 
     val appConfig by appViewModel.repository.dbHelper.configState.collectAsState()
     val state by appViewModel.uploaderState.collectAsState()
+    val pendingZipQueue by appViewModel.pendingZipQueue.collectAsState()
+    val pendingConflictBatch by appViewModel.pendingConflictBatch.collectAsState()
+    val vmIntakeProgress by appViewModel.intakeProgress.collectAsState()
+
     val sourceMode = remember(state.sourceModeName) {
         runCatching { SourceMode.valueOf(state.sourceModeName) }.getOrDefault(SourceMode.ARCHIVE)
     }
@@ -100,12 +96,17 @@ fun UploadScreen(
     var intakeProgressText by remember { mutableStateOf("") }
     var intakeProgress by remember { mutableStateOf(OperationProgressState()) }
 
+    val activeIntakeProgress = remember(vmIntakeProgress, intakeProgress) {
+        if (vmIntakeProgress.isActive) vmIntakeProgress else intakeProgress
+    }
+    val isIntakeBusy = isExtracting || vmIntakeProgress.isActive
+
     // Link / Paste transient fields
     var linkUrl by remember { mutableStateOf("") }
     var pastePath by remember { mutableStateOf("README.md") }
     var pasteContent by remember { mutableStateOf("# AlisaGit Project\n\nUploaded via AlisaGit · BY KRUZENLAB - GANDZAR DEVELOPER ⚡\n") }
 
-    var pendingConflictBatch by remember { mutableStateOf<PendingImportBatch?>(null) }
+    var showWrapFolderFallbackDialog by remember { mutableStateOf(false) }
     var showCommitConfirmDialog by remember { mutableStateOf(false) }
     var showSplitCommitConfirmDialog by remember { mutableStateOf(false) }
 
@@ -175,26 +176,18 @@ fun UploadScreen(
         folderLabel: String?,
         sourceModeName: String?
     ) {
-        val existingPaths = state.entries.map { it.path }.toSet()
-        val conflicts = incoming.map { it.path }.filter { existingPaths.contains(it) }
-        if (conflicts.isNotEmpty()) {
-            pendingConflictBatch = PendingImportBatch(
-                entries = incoming,
-                archiveName = archiveLabel,
-                folderName = folderLabel,
-                sourceModeName = sourceModeName,
-                conflictingPaths = conflicts
-            )
-        } else {
-            val (added, _) = appViewModel.applyStagedEntriesMerge(
-                incoming = incoming,
-                replaceConflicts = false,
-                archiveName = archiveLabel,
-                folderName = folderLabel,
-                sourceModeName = sourceModeName
-            )
-            toastController.showSuccess("$added berkas ditambahkan ke staging (total ${state.entries.size + added} berkas)")
-        }
+        appViewModel.stageIncomingEntriesWithConflictCheck(
+            incoming = incoming,
+            archiveLabel = archiveLabel,
+            folderLabel = folderLabel,
+            sourceModeName = sourceModeName,
+            onMerged = { added, _, totalAfter ->
+                toastController.showSuccess("$added berkas ditambahkan ke staging (total $totalAfter berkas)")
+            },
+            onConflictQueued = { batch ->
+                toastController.showInfo("${batch.conflictingPaths.size} berkas bentrok nama, pilih Timpa atau Lewati.")
+            }
+        )
     }
 
     fun resolveDisplayName(uri: Uri): String {
@@ -214,88 +207,31 @@ fun UploadScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            isExtracting = true
             val displayName = resolveDisplayName(uri)
-            val isZip = displayName.endsWith(".zip", ignoreCase = true)
-            val rawMode = state.archiveMode == UploadArchiveMode.RAW_ZIP || !isZip
-            val startMsg = if (rawMode) "Streaming berkas $displayName..." else "Mengekstrak arsip $displayName..."
-            intakeProgressText = startMsg
-            intakeProgress = OperationProgressState(isActive = true, stageLabel = startMsg, percent = 2, detailText = displayName)
-            toastController.showProgress(startMsg, 2, displayName)
-
-            scope.launch {
-                try {
-                    val loaded = withContext(Dispatchers.IO) {
-                        var expectedBytes = -1L
-                        try {
-                            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                                if (cursor.moveToFirst()) {
-                                    val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                                    if (idx >= 0 && !cursor.isNull(idx)) expectedBytes = cursor.getLong(idx)
-                                }
-                            }
-                            if (expectedBytes <= 0L) {
-                                expectedBytes = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
-                            }
-                        } catch (_: Exception) {}
-
-                        val stagingDir = File(
-                            appViewModel.repository.getIntakeStagingDir(),
-                            "imp_${System.currentTimeMillis()}"
-                        ).apply { mkdirs() }
-                        val input = context.contentResolver.openInputStream(uri)
-                            ?: throw IllegalStateException("Tidak dapat membaca berkas")
-                        input.use { stream ->
-                            if (rawMode) {
-                                listOf(
-                                    ZipExtractor.readRawToStaging(
-                                        inputStream = stream,
-                                        targetPath = displayName,
-                                        stagingDir = stagingDir,
-                                        expectedInputBytes = expectedBytes,
-                                        onProgressPercent = { pct, bytesRead ->
-                                            val label = "Streaming ${displayName} (${ZipExtractor.formatSize(bytesRead)})"
-                                            scope.launch {
-                                                intakeProgressText = label
-                                                intakeProgress = OperationProgressState(true, label, pct, displayName)
-                                                toastController.showProgress(label, pct, displayName)
-                                            }
-                                        }
-                                    )
-                                )
-                            } else {
-                                ZipExtractor.extractZipToStaging(
-                                    inputStream = stream,
-                                    stagingDir = stagingDir,
-                                    removeGit = state.removeGitFolders,
-                                    smartGitignore = appConfig.enableSmartGitignore,
-                                    expectedInputBytes = expectedBytes,
-                                    onProgressPercent = { pct, count, path, totalBytes ->
-                                        val label = "Ekstrak $count berkas (${ZipExtractor.formatSize(totalBytes)})"
-                                        scope.launch {
-                                            intakeProgressText = "$label: $path"
-                                            intakeProgress = OperationProgressState(true, label, pct, path)
-                                            toastController.showProgress(label, pct, path)
-                                        }
-                                    }
-                                )
-                            }
-                        }
+            val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+            appViewModel.preparePickedFileWithZipChoice(
+                uri = uri,
+                displayName = displayName,
+                mimeType = mimeType,
+                sourceLabel = "Upload Biasa",
+                onProgress = { label, pct, detail ->
+                    toastController.showProgress(label, pct, detail)
+                },
+                onCompleteNonZipOrAuto = { added, replaced, label, hasConflict ->
+                    if (!hasConflict) {
+                        toastController.showSuccess(
+                            if (replaced > 0) "$added berkas ditambah, $replaced diperbarui ($label)"
+                            else "$added berkas ($label) siap di antrean upload!"
+                        )
                     }
-                    handleIncomingBatch(
-                        incoming = loaded,
-                        archiveLabel = displayName,
-                        folderLabel = null,
-                        sourceModeName = SourceMode.ARCHIVE.name
-                    )
-                } catch (e: Exception) {
-                    toastController.showError("Gagal memuat arsip: ${e.localizedMessage}")
-                } finally {
-                    isExtracting = false
-                    intakeProgressText = ""
-                    intakeProgress = OperationProgressState()
+                },
+                onZipAwaitingChoice = {
+                    toastController.showInfo("Pilih mode upload untuk $displayName (ZIP Utuh atau Ekstrak).")
+                },
+                onError = { err ->
+                    toastController.showError("Gagal memuat berkas: $err")
                 }
-            }
+            )
         }
     }
 
@@ -578,9 +514,9 @@ fun UploadScreen(
                                             .background(palette.palePink),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (isExtracting) {
+                                        if (isIntakeBusy) {
                                             Text(
-                                                text = "${intakeProgress.percent}%",
+                                                text = "${activeIntakeProgress.percent}%",
                                                 fontFamily = FontFamily.Monospace,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 11.sp,
@@ -598,11 +534,11 @@ fun UploadScreen(
                                         color = palette.dark
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
-                                    if (isExtracting) {
+                                    if (isIntakeBusy) {
                                         InlineLinearProgressBar(
-                                            stageLabel = intakeProgress.stageLabel.ifBlank { intakeProgressText },
-                                            percent = intakeProgress.percent,
-                                            detailText = intakeProgress.detailText
+                                            stageLabel = activeIntakeProgress.stageLabel.ifBlank { intakeProgressText },
+                                            percent = activeIntakeProgress.percent,
+                                            detailText = activeIntakeProgress.detailText
                                         )
                                     } else {
                                         Text(
@@ -621,7 +557,7 @@ fun UploadScreen(
                                     ) {
                                         Button(
                                             onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
-                                            enabled = !isExtracting,
+                                            enabled = !isIntakeBusy,
                                             colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
                                             shape = RoundedCornerShape(14.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
@@ -637,7 +573,7 @@ fun UploadScreen(
 
                                         OutlinedButton(
                                             onClick = { folderPickerLauncher.launch(null) },
-                                            enabled = !isExtracting,
+                                            enabled = !isIntakeBusy,
                                             shape = RoundedCornerShape(14.dp),
                                             border = BorderStroke(1.2.dp, palette.rose),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
@@ -796,92 +732,43 @@ fun UploadScreen(
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth().testTag("link_url_input")
                                 )
-                                if (isExtracting && sourceMode == SourceMode.LINK) {
+                                if (isIntakeBusy && sourceMode == SourceMode.LINK) {
                                     Spacer(modifier = Modifier.height(8.dp))
                                     InlineLinearProgressBar(
-                                        stageLabel = intakeProgress.stageLabel.ifBlank { "Mengunduh arsip dari URL..." },
-                                        percent = intakeProgress.percent,
-                                        detailText = intakeProgress.detailText
+                                        stageLabel = activeIntakeProgress.stageLabel.ifBlank { "Mengunduh arsip dari URL..." },
+                                        percent = activeIntakeProgress.percent,
+                                        detailText = activeIntakeProgress.detailText
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Button(
                                     onClick = {
                                         if (linkUrl.isNotBlank()) {
-                                            isExtracting = true
-                                            val fileName = linkUrl.substringAfterLast("/").ifBlank { "archive.zip" }
-                                            intakeProgressText = "Menghubungi URL..."
-                                            intakeProgress = OperationProgressState(true, "Menghubungi URL...", 3, fileName)
-                                            val rawMode = state.archiveMode == UploadArchiveMode.RAW_ZIP
-                                            toastController.showProgress("Mengunduh $fileName...", 3, linkUrl)
-                                            scope.launch {
-                                                try {
-                                                    val loaded = withContext(Dispatchers.IO) {
-                                                        val stagingDir = File(
-                                                            appViewModel.repository.getIntakeStagingDir(),
-                                                            "url_${System.currentTimeMillis()}"
-                                                        ).apply { mkdirs() }
-                                                        val conn = URL(linkUrl).openConnection()
-                                                        conn.connectTimeout = 15000
-                                                        conn.readTimeout = 30000
-                                                        val contentLen = conn.contentLengthLong
-                                                        conn.getInputStream().use { stream ->
-                                                            if (rawMode) {
-                                                                listOf(
-                                                                    ZipExtractor.readRawToStaging(
-                                                                        inputStream = stream,
-                                                                        targetPath = fileName,
-                                                                        stagingDir = stagingDir,
-                                                                        expectedInputBytes = contentLen,
-                                                                        onProgressPercent = { pct, bytes ->
-                                                                            val lbl = "Mengunduh $fileName (${ZipExtractor.formatSize(bytes)})"
-                                                                            scope.launch {
-                                                                                intakeProgress = OperationProgressState(true, lbl, pct, fileName)
-                                                                                toastController.showProgress(lbl, pct, fileName)
-                                                                            }
-                                                                        }
-                                                                    )
-                                                                )
-                                                            } else {
-                                                                ZipExtractor.extractZipToStaging(
-                                                                    inputStream = stream,
-                                                                    stagingDir = stagingDir,
-                                                                    removeGit = state.removeGitFolders,
-                                                                    smartGitignore = appConfig.enableSmartGitignore,
-                                                                    expectedInputBytes = contentLen,
-                                                                    onProgressPercent = { pct, count, path, totalBytes ->
-                                                                        val lbl = "Unduh & ekstrak $count file (${ZipExtractor.formatSize(totalBytes)})"
-                                                                        scope.launch {
-                                                                            intakeProgress = OperationProgressState(true, lbl, pct, path)
-                                                                            toastController.showProgress(lbl, pct, path)
-                                                                        }
-                                                                    }
-                                                                )
-                                                            }
-                                                        }
+                                            appViewModel.prepareUrlLinkWithZipChoice(
+                                                url = linkUrl,
+                                                onProgress = { lbl, pct, detail ->
+                                                    toastController.showProgress(lbl, pct, detail)
+                                                },
+                                                onCompleteNonZipOrAuto = { added, label, hasConflict ->
+                                                    if (!hasConflict) {
+                                                        toastController.showSuccess("$added berkas ($label) siap di antrean upload!")
                                                     }
-                                                    handleIncomingBatch(
-                                                        incoming = loaded,
-                                                        archiveLabel = fileName,
-                                                        folderLabel = null,
-                                                        sourceModeName = SourceMode.LINK.name
-                                                    )
-                                                } catch (e: Exception) {
-                                                    toastController.showError("Gagal download: ${e.localizedMessage}")
-                                                } finally {
-                                                    isExtracting = false
-                                                    intakeProgressText = ""
-                                                    intakeProgress = OperationProgressState()
+                                                },
+                                                onZipAwaitingChoice = {
+                                                    toastController.showInfo("Arsip ZIP diunduh. Pilih Upload ZIP Utuh atau Ekstrak.")
+                                                },
+                                                onError = { err ->
+                                                    toastController.showError("Gagal download: $err")
                                                 }
-                                            }
+                                            )
                                         }
                                     },
-                                    enabled = !isExtracting && linkUrl.isNotBlank(),
+                                    enabled = !isIntakeBusy && linkUrl.isNotBlank(),
                                     colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
                                     shape = RoundedCornerShape(20.dp),
                                     modifier = Modifier.testTag("fetch_link_btn")
                                 ) {
-                                    Text(if (isExtracting) "Memproses (${intakeProgress.percent}%)" else "Unduh & Proses", fontSize = 12.sp)
+                                    Text(if (isIntakeBusy) "Memproses (${activeIntakeProgress.percent}%)" else "Unduh & Proses", fontSize = 12.sp)
                                 }
                             }
                         }
@@ -990,163 +877,189 @@ fun UploadScreen(
             }
         }
 
-        // "Files to push" Card — Folder Summaries Only + "Buka File Manager & Staging Lengkap" Button
+        // "Files to push" Card — Consistent Full Inline File Manager or Compact Folder Summary
         if (state.entries.isNotEmpty()) {
             item(key = "files_preview_folder_summaries") {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    border = BorderStroke(1.dp, palette.border),
-                    color = palette.cardBg,
-                    shadowElevation = 2.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("files_preview_section")
-                ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Files to push — ${chosenEntries.size} dari ${state.entries.size} (${ZipExtractor.formatSize(chosenTotalBytes)})",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = palette.dark
-                                )
-                                ThinHighlightText("Ringkasan folder staging · Ketuk untuk membuka file manager lengkap.", color = palette.textMuted)
-                            }
-                            TextButton(
-                                onClick = {
-                                    appViewModel.clearAllStagedEntries()
-                                    toastController.showSuccess("Staging dibersihkan")
-                                },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                if (appConfig.enableInlineUploadFileManager) {
+                    InlineStagingBrowserSection(
+                        appViewModel = appViewModel,
+                        entries = state.entries,
+                        appConfig = appConfig
+                    )
+                } else {
+                    val rootLooseCount = remember(state.entries) { StagingOperationsHelper.countRootLooseFiles(state.entries) }
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(1.dp, palette.border),
+                        color = palette.cardBg,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("files_preview_section")
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Reset", fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Primary Button to Open StagingFilesActivity
-                        Button(
-                            onClick = {
-                                val intent = Intent(context, StagingFilesActivity::class.java).apply {
-                                    putExtra(StagingFilesActivity.EXTRA_INITIAL_PATH, "")
-                                    putExtra(StagingFilesActivity.EXTRA_INITIAL_VIEW_MODE, StagingFilesActivity.VIEW_MODE_DIR)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Files to push — ${chosenEntries.size} dari ${state.entries.size} (${ZipExtractor.formatSize(chosenTotalBytes)})",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = palette.dark
+                                    )
+                                    ThinHighlightText("Ringkasan folder staging · Ketuk untuk membuka file manager lengkap.", color = palette.textMuted)
                                 }
-                                context.startActivity(intent)
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                                .testTag("open_staging_file_manager_btn")
-                        ) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Buka File Manager & Staging Lengkap ⚡", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Quick Mode Shortcuts: Kerangka Direktori & Semua Berkas
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    val intent = Intent(context, StagingFilesActivity::class.java).apply {
-                                        putExtra(StagingFilesActivity.EXTRA_INITIAL_PATH, "")
-                                        putExtra(StagingFilesActivity.EXTRA_INITIAL_VIEW_MODE, StagingFilesActivity.VIEW_MODE_TREE)
-                                    }
-                                    context.startActivity(intent)
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("open_staging_tree_btn")
-                            ) {
-                                Icon(Icons.Default.AccountTree, contentDescription = null, tint = palette.rose, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Kerangka Direktori", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.dark, maxLines = 1, softWrap = false)
+                                TextButton(
+                                    onClick = {
+                                        appViewModel.clearAllStagedEntries()
+                                        toastController.showSuccess("Staging dibersihkan")
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Reset", fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
+                                }
                             }
-                            OutlinedButton(
-                                onClick = {
-                                    val intent = Intent(context, StagingFilesActivity::class.java).apply {
-                                        putExtra(StagingFilesActivity.EXTRA_INITIAL_PATH, "")
-                                        putExtra(StagingFilesActivity.EXTRA_INITIAL_VIEW_MODE, StagingFilesActivity.VIEW_MODE_ALL)
-                                    }
-                                    context.startActivity(intent)
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("open_staging_all_btn")
-                            ) {
-                                Icon(Icons.Default.ViewList, contentDescription = null, tint = palette.rose, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Semua Folder & Berkas", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.dark, maxLines = 1, softWrap = false)
-                            }
-                        }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
 
-                        // Folder-only summary list (compact)
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            folderSummaries.forEach { summary ->
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = palette.cream.copy(alpha = 0.6f),
-                                    border = BorderStroke(0.5.dp, palette.border),
+                            if (appConfig.enableWrapToFolderAction && rootLooseCount > 0) {
+                                Button(
+                                    onClick = { showWrapFolderFallbackDialog = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.rose, contentColor = palette.cream),
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
-                                            val intent = Intent(context, StagingFilesActivity::class.java).apply {
-                                                putExtra(StagingFilesActivity.EXTRA_INITIAL_PATH, summary.folderKey)
-                                                putExtra(StagingFilesActivity.EXTRA_INITIAL_VIEW_MODE, StagingFilesActivity.VIEW_MODE_DIR)
-                                            }
-                                            context.startActivity(intent)
-                                        }
+                                        .height(44.dp)
+                                        .testTag("compact_wrap_root_folder_btn")
                                 ) {
-                                    Row(
+                                    Icon(Icons.Default.DriveFolderUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Bungkus Root ke Folder Baru ($rootLooseCount File)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+
+                            // Primary Button to Open StagingFilesActivity
+                            Button(
+                                onClick = {
+                                    val intent = Intent(context, StagingFilesActivity::class.java).apply {
+                                        putExtra(StagingFilesActivity.EXTRA_INITIAL_PATH, "")
+                                        putExtra(StagingFilesActivity.EXTRA_INITIAL_VIEW_MODE, StagingFilesActivity.VIEW_MODE_DIR)
+                                    }
+                                    context.startActivity(intent)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .testTag("open_staging_file_manager_btn")
+                            ) {
+                                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Buka File Manager & Staging Lengkap ⚡", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // Quick Mode Shortcuts: Kerangka Direktori & Semua Berkas
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val intent = Intent(context, StagingFilesActivity::class.java).apply {
+                                            putExtra(StagingFilesActivity.EXTRA_INITIAL_PATH, "")
+                                            putExtra(StagingFilesActivity.EXTRA_INITIAL_VIEW_MODE, StagingFilesActivity.VIEW_MODE_TREE)
+                                        }
+                                        context.startActivity(intent)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("open_staging_tree_btn")
+                                ) {
+                                    Icon(Icons.Default.AccountTree, contentDescription = null, tint = palette.rose, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Kerangka Direktori", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.dark, maxLines = 1, softWrap = false)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val intent = Intent(context, StagingFilesActivity::class.java).apply {
+                                            putExtra(StagingFilesActivity.EXTRA_INITIAL_PATH, "")
+                                            putExtra(StagingFilesActivity.EXTRA_INITIAL_VIEW_MODE, StagingFilesActivity.VIEW_MODE_ALL)
+                                        }
+                                        context.startActivity(intent)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("open_staging_all_btn")
+                                ) {
+                                    Icon(Icons.Default.ViewList, contentDescription = null, tint = palette.rose, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Semua Folder & Berkas", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.dark, maxLines = 1, softWrap = false)
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            // Folder-only summary list (compact)
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                folderSummaries.forEach { summary ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = palette.cream.copy(alpha = 0.6f),
+                                        border = BorderStroke(0.5.dp, palette.border),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                            .clickable {
+                                                val intent = Intent(context, StagingFilesActivity::class.java).apply {
+                                                    putExtra(StagingFilesActivity.EXTRA_INITIAL_PATH, summary.folderKey)
+                                                    putExtra(StagingFilesActivity.EXTRA_INITIAL_VIEW_MODE, StagingFilesActivity.VIEW_MODE_DIR)
+                                                }
+                                                context.startActivity(intent)
+                                            }
                                     ) {
-                                        Checkbox(
-                                            checked = summary.allSelected,
-                                            onCheckedChange = { checked ->
-                                                appViewModel.toggleStagedFolderSelection(summary.folderKey, checked)
-                                            },
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Icon(Icons.Default.Folder, contentDescription = null, tint = palette.rose, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = if (summary.folderKey.isEmpty()) "(root)" else "${summary.folderKey}/",
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = palette.dark,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Checkbox(
+                                                checked = summary.allSelected,
+                                                onCheckedChange = { checked ->
+                                                    appViewModel.toggleStagedFolderSelection(summary.folderKey, checked)
+                                                },
+                                                modifier = Modifier.size(22.dp)
                                             )
-                                            ThinHighlightText("${summary.fileCount} file · ${ZipExtractor.formatSize(summary.totalBytes)}")
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Icon(Icons.Default.Folder, contentDescription = null, tint = palette.rose, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = if (summary.folderKey.isEmpty()) "(root)" else "${summary.folderKey}/",
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = palette.dark,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                ThinHighlightText("${summary.fileCount} file · ${ZipExtractor.formatSize(summary.totalBytes)}")
+                                            }
+                                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(16.dp))
                                         }
-                                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
@@ -1641,7 +1554,80 @@ fun UploadScreen(
         }
     }
 
-    // Modal: Pending conflict resolution when adding archive/share files
+    // Modal: Pending ZIP Choice Confirmation (Shared across Share/Quick Upload, File Picker & URL Link)
+    if (pendingZipQueue.isNotEmpty()) {
+        val headZip = pendingZipQueue.first()
+        ZipChoiceConfirmationDialog(
+            pendingItem = headZip,
+            totalInQueue = pendingZipQueue.size,
+            initialSmartGitignore = appConfig.enableSmartGitignore,
+            onChooseExtract = { applyAll, smartIgnore ->
+                appViewModel.resolvePendingZipChoice(
+                    extractZip = true,
+                    applyToAll = applyAll,
+                    smartGitignoreOverride = smartIgnore,
+                    onProgress = { stage, pct, detail ->
+                        toastController.showProgress(stage, pct, detail)
+                    },
+                    onDone = { processed, modeLabel, hasConflict ->
+                        if (!hasConflict) {
+                            toastController.showSuccess("$modeLabel siap di antrean (${processed.size} file)!")
+                        }
+                    },
+                    onError = { err ->
+                        toastController.showError(err)
+                    }
+                )
+            },
+            onChooseRawZip = { applyAll ->
+                appViewModel.resolvePendingZipChoice(
+                    extractZip = false,
+                    applyToAll = applyAll,
+                    onProgress = { stage, pct, detail ->
+                        toastController.showProgress(stage, pct, detail)
+                    },
+                    onDone = { _, modeLabel, hasConflict ->
+                        if (!hasConflict) {
+                            toastController.showSuccess("$modeLabel siap di antrean upload!")
+                        }
+                    },
+                    onError = { err ->
+                        toastController.showError(err)
+                    }
+                )
+            },
+            onCancel = { cancelAll ->
+                appViewModel.cancelPendingZipChoice(cancelAll = cancelAll)
+                toastController.showInfo(if (cancelAll) "Semua antrean ZIP dibatalkan" else "Arsip ZIP dilewati")
+            }
+        )
+    }
+
+    // Modal: Fallback Wrap Root Loose Files Dialog (when compact summary mode is active)
+    if (showWrapFolderFallbackDialog) {
+        val rootLooseCount = remember(state.entries) { StagingOperationsHelper.countRootLooseFiles(state.entries) }
+        val sampleFile = remember(state.entries) {
+            state.entries.firstOrNull { StagingOperationsHelper.isLooseRootFile(it.path) }?.path
+        }
+        WrapToFolderDialog(
+            rootLooseCount = rootLooseCount,
+            sampleFileName = sampleFile,
+            onConfirmWrap = { targetFolder ->
+                showWrapFolderFallbackDialog = false
+                appViewModel.wrapRootLooseFilesIntoFolder(targetFolder).fold(
+                    onSuccess = { res ->
+                        toastController.showSuccess("${res.movedCount} file root dibungkus ke folder '${res.destinationFolder}/'")
+                    },
+                    onFailure = { err ->
+                        toastController.showError(err.localizedMessage ?: "Gagal membungkus file root")
+                    }
+                )
+            },
+            onDismiss = { showWrapFolderFallbackDialog = false }
+        )
+    }
+
+    // Modal: Pending conflict resolution when adding archive/share/picker files
     if (pendingConflictBatch != null) {
         val batch = pendingConflictBatch!!
         UniversalConfirmDialog(
@@ -1657,7 +1643,7 @@ fun UploadScreen(
                     folderName = batch.folderName,
                     sourceModeName = batch.sourceModeName
                 )
-                pendingConflictBatch = null
+                appViewModel.clearPendingConflictBatch()
                 toastController.showSuccess("$added ditambah, $replaced diperbarui di staging")
             },
             onDismiss = {
@@ -1668,7 +1654,7 @@ fun UploadScreen(
                     folderName = batch.folderName,
                     sourceModeName = batch.sourceModeName
                 )
-                pendingConflictBatch = null
+                appViewModel.clearPendingConflictBatch()
                 toastController.showInfo("$added berkas baru ditambahkan (konflik dilewati)")
             }
         )

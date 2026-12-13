@@ -98,4 +98,34 @@ class RepoSyncConfigBackupTest {
         assertEquals(1, tooLow.refreshLoadPercent)
         assertEquals(100, tooHigh.refreshLoadPercent)
     }
+
+    @Test
+    fun exportAndMergePreservesUploadAndAboutCheckboxPreferences() {
+        val original = AppConfigEntity(
+            confirmZipArchiveChoice = false,
+            defaultExtractZipWhenPromptOff = false,
+            enableWrapToFolderAction = false,
+            enableInlineUploadFileManager = false,
+            enableAboutMenuShortcut = false,
+            showAboutBaseInspirationCard = false
+        )
+
+        val json = ConfigBackupManager.exportToJson(original, emptyList())
+        val parsed = ConfigBackupManager.parseBackupJson(json).getOrThrow()
+
+        assertFalse(parsed.confirmZipArchiveChoice)
+        assertFalse(parsed.defaultExtractZipWhenPromptOff)
+        assertFalse(parsed.enableWrapToFolderAction)
+        assertFalse(parsed.enableInlineUploadFileManager)
+        assertFalse(parsed.enableAboutMenuShortcut)
+        assertFalse(parsed.showAboutBaseInspirationCard)
+
+        val merged = ConfigBackupManager.mergeBackupIntoConfig(AppConfigEntity(), parsed)
+        assertFalse(merged.confirmZipArchiveChoice)
+        assertFalse(merged.defaultExtractZipWhenPromptOff)
+        assertFalse(merged.enableWrapToFolderAction)
+        assertFalse(merged.enableInlineUploadFileManager)
+        assertFalse(merged.enableAboutMenuShortcut)
+        assertFalse(merged.showAboutBaseInspirationCard)
+    }
 }

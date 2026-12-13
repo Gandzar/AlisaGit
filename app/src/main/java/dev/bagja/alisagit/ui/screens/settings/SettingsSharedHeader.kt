@@ -44,6 +44,7 @@ internal fun routeToScreen(route: String?): Screen? = when (route) {
     Screen.SettingsNetworkLogs.route -> Screen.SettingsNetworkLogs
     Screen.SettingsDatabase.route -> Screen.SettingsDatabase
     Screen.SettingsSystemInfo.route -> Screen.SettingsSystemInfo
+    Screen.About.route -> Screen.About
     else -> null
 }
 

@@ -21,7 +21,10 @@ import dev.bagja.alisagit.util.IndexedLogDocument
 import dev.bagja.alisagit.util.LogTxtDownloadScope
 import dev.bagja.alisagit.util.PublicDownloadsHelper
 import dev.bagja.alisagit.util.RepoTreeUtils
+import dev.bagja.alisagit.util.StagingOperationsHelper
+import dev.bagja.alisagit.util.StagingTransformResult
 import dev.bagja.alisagit.util.UploadGarbageFilter
+import dev.bagja.alisagit.util.ZipExtractor
 import dev.bagja.alisagit.worker.UploadWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -178,6 +181,23 @@ data class RepoSyncSummary(
     }
 }
 
+data class PendingZipIntakeItem(
+    val id: String = UUID.randomUUID().toString(),
+    val tempCachePath: String,
+    val displayName: String,
+    val sizeBytes: Long,
+    val sourceLabel: String,
+    val sourceModeName: String = "ARCHIVE"
+)
+
+data class PendingImportConflictBatch(
+    val entries: List<FileEntry>,
+    val archiveName: String?,
+    val folderName: String?,
+    val sourceModeName: String?,
+    val conflictingPaths: List<String>
+)
+
 class AppStateViewModel(application: Application) : AndroidViewModel(application) {
 
     val repository = GitHubRepository(application.applicationContext)
@@ -203,6 +223,15 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
 
     private val _activeGlobalRepo = MutableStateFlow<GitHubRepo?>(null)
     val activeGlobalRepo: StateFlow<GitHubRepo?> = _activeGlobalRepo.asStateFlow()
+
+    private val _pendingZipQueue = MutableStateFlow<List<PendingZipIntakeItem>>(emptyList())
+    val pendingZipQueue: StateFlow<List<PendingZipIntakeItem>> = _pendingZipQueue.asStateFlow()
+
+    private val _pendingConflictBatch = MutableStateFlow<PendingImportConflictBatch?>(null)
+    val pendingConflictBatch: StateFlow<PendingImportConflictBatch?> = _pendingConflictBatch.asStateFlow()
+
+    private val _intakeProgress = MutableStateFlow(OperationProgressState())
+    val intakeProgress: StateFlow<OperationProgressState> = _intakeProgress.asStateFlow()
 
     private var lastRepoListAutoRefreshAt = 0L
     private val lastScreenAutoRefreshAt = ConcurrentHashMap<String, Long>()
@@ -486,10 +515,49 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
         repository.dbHelper.refreshStagedFilesSynchronously()
     }
 
+    fun clearPendingConflictBatch() {
+        _pendingConflictBatch.value = null
+    }
+
+    fun stageIncomingEntriesWithConflictCheck(
+        incoming: List<FileEntry>,
+        archiveLabel: String?,
+        folderLabel: String?,
+        sourceModeName: String?,
+        onMerged: (addedCount: Int, replacedCount: Int, totalCount: Int) -> Unit = { _, _, _ -> },
+        onConflictQueued: (PendingImportConflictBatch) -> Unit = {}
+    ) {
+        if (incoming.isEmpty()) return
+        val existingPaths = _uploaderState.value.entries.map { it.path }.toSet()
+        val conflicts = incoming.map { it.path }.filter { existingPaths.contains(it) }
+        if (conflicts.isNotEmpty()) {
+            val batch = PendingImportConflictBatch(
+                entries = incoming,
+                archiveName = archiveLabel,
+                folderName = folderLabel,
+                sourceModeName = sourceModeName,
+                conflictingPaths = conflicts
+            )
+            _pendingConflictBatch.value = batch
+            onConflictQueued(batch)
+        } else {
+            val (added, replaced) = applyStagedEntriesMerge(
+                incoming = incoming,
+                replaceConflicts = false,
+                archiveName = archiveLabel,
+                folderName = folderLabel,
+                sourceModeName = sourceModeName
+            )
+            onMerged(added, replaced, _uploaderState.value.entries.size)
+        }
+    }
+
     fun enqueueIncomingSharedUris(
         uris: List<Uri>,
+        sourceLabel: String = "Quick Upload Share",
         onProgress: (String, Int, String?) -> Unit = { _, _, _ -> },
         onComplete: (IncomingShareBatchResult) -> Unit = {},
+        onZipAwaitingChoice: (Int) -> Unit = {},
         onError: (String) -> Unit = {}
     ) {
         if (uris.isEmpty()) {
@@ -498,40 +566,422 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             try {
-                onProgress("Menyiapkan antrean Quick Upload AlisaGit...", 4, "${uris.size} berkas")
+                val initMsg = "Menyiapkan antrean Quick Upload AlisaGit..."
+                _intakeProgress.value = OperationProgressState(true, initMsg, 4, "${uris.size} berkas")
+                onProgress(initMsg, 4, "${uris.size} berkas")
+
                 val ctx = getApplication<Application>().applicationContext
                 val stagingDir = File(repository.getIntakeStagingDir(), "share_${System.currentTimeMillis()}")
-                val result = withContext(Dispatchers.IO) {
-                    IncomingShareHelper.stageIncomingUris(
+                val zipCacheDir = File(repository.getIntakeStagingDir(), "zip_pending_cache")
+
+                val splitResult = withContext(Dispatchers.IO) {
+                    IncomingShareHelper.splitAndCacheIncomingUris(
                         context = ctx,
                         uris = uris,
                         stagingDir = stagingDir,
+                        zipCacheDir = zipCacheDir,
                         onProgress = { pct, currentName, processed, total ->
-                            onProgress("Menyalin ($processed/$total): $currentName", pct, currentName)
+                            val lbl = "Menyalin ($processed/$total): $currentName"
+                            _intakeProgress.value = OperationProgressState(true, lbl, pct, currentName)
+                            onProgress(lbl, pct, currentName)
                         }
                     )
                 }
-                if (result.entries.isEmpty()) {
+
+                if (splitResult.nonZipEntries.isEmpty() && splitResult.pendingZipFiles.isEmpty()) {
+                    _intakeProgress.value = OperationProgressState()
                     onError("Tidak ada berkas yang dapat dibaca dari aplikasi pengirim.")
                     return@launch
                 }
-                val label = if (result.entries.size == 1) {
-                    result.entries.first().path
-                } else {
-                    "Quick Upload (${result.entries.size} file)"
+
+                // 1. Langsung masukkan berkas non-ZIP ke antrean staging
+                if (splitResult.nonZipEntries.isNotEmpty()) {
+                    val label = if (splitResult.nonZipEntries.size == 1) {
+                        splitResult.nonZipEntries.first().path
+                    } else {
+                        "Quick Upload (${splitResult.nonZipEntries.size} file)"
+                    }
+                    stageIncomingEntriesWithConflictCheck(
+                        incoming = splitResult.nonZipEntries,
+                        archiveLabel = label,
+                        folderLabel = null,
+                        sourceModeName = "ARCHIVE"
+                    )
+                    if (splitResult.pendingZipFiles.isEmpty()) {
+                        onComplete(
+                            IncomingShareBatchResult(
+                                entries = splitResult.nonZipEntries,
+                                totalBytes = splitResult.nonZipEntries.sumOf { it.size },
+                                skippedNames = splitResult.skippedNames
+                            )
+                        )
+                    }
                 }
-                applyStagedEntriesMerge(
-                    incoming = result.entries,
-                    replaceConflicts = true,
-                    archiveName = label,
-                    sourceModeName = "ARCHIVE"
-                )
-                onProgress("Berkas siap di antrean upload!", 100, label)
-                onComplete(result)
+
+                // 2. Tangani file .zip dengan perilaku yang SAMA seperti Upload Biasa
+                if (splitResult.pendingZipFiles.isNotEmpty()) {
+                    val cfg = repository.dbHelper.configState.value
+                    val queuedZips = splitResult.pendingZipFiles.map { pending ->
+                        PendingZipIntakeItem(
+                            tempCachePath = pending.tempCacheFile.absolutePath,
+                            displayName = pending.displayName,
+                            sizeBytes = pending.sizeBytes,
+                            sourceLabel = sourceLabel,
+                            sourceModeName = "ARCHIVE"
+                        )
+                    }
+
+                    if (cfg.confirmZipArchiveChoice) {
+                        _intakeProgress.value = OperationProgressState()
+                        _pendingZipQueue.update { it + queuedZips }
+                        onZipAwaitingChoice(queuedZips.size)
+                    } else {
+                        val processedEntries = processCachedZipItems(
+                            items = queuedZips,
+                            extractZip = cfg.defaultExtractZipWhenPromptOff,
+                            removeGit = _uploaderState.value.removeGitFolders,
+                            smartGitignore = cfg.enableSmartGitignore,
+                            onProgress = onProgress
+                        )
+                        val zipLabel = if (queuedZips.size == 1) queuedZips.first().displayName else "${queuedZips.size} arsip ZIP"
+                        stageIncomingEntriesWithConflictCheck(
+                            incoming = processedEntries,
+                            archiveLabel = zipLabel,
+                            folderLabel = null,
+                            sourceModeName = "ARCHIVE"
+                        )
+                        _intakeProgress.value = OperationProgressState()
+                        onComplete(
+                            IncomingShareBatchResult(
+                                entries = splitResult.nonZipEntries + processedEntries,
+                                totalBytes = splitResult.totalBytes,
+                                skippedNames = splitResult.skippedNames
+                            )
+                        )
+                    }
+                } else {
+                    _intakeProgress.value = OperationProgressState()
+                }
             } catch (e: Exception) {
+                _intakeProgress.value = OperationProgressState()
                 onError(e.localizedMessage ?: "Gagal memproses berkas kiriman.")
             }
         }
+    }
+
+    fun preparePickedFileWithZipChoice(
+        uri: Uri,
+        displayName: String,
+        mimeType: String? = null,
+        sourceLabel: String = "File Picker",
+        onProgress: (String, Int, String?) -> Unit = { _, _, _ -> },
+        onCompleteNonZipOrAuto: (addedCount: Int, replacedCount: Int, archiveLabel: String, hasConflict: Boolean) -> Unit = { _, _, _, _ -> },
+        onZipAwaitingChoice: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            try {
+                val cfg = repository.dbHelper.configState.value
+                val isZip = StagingOperationsHelper.isZipArchive(displayName, mimeType)
+                val msg = if (isZip) "Menyiapkan arsip $displayName..." else "Streaming berkas $displayName..."
+                _intakeProgress.value = OperationProgressState(true, msg, 3, displayName)
+                onProgress(msg, 3, displayName)
+
+                val ctx = getApplication<Application>().applicationContext
+                val stagingDir = File(repository.getIntakeStagingDir(), "imp_${System.currentTimeMillis()}")
+                val zipCacheDir = File(repository.getIntakeStagingDir(), "zip_pending_cache")
+
+                val splitResult = withContext(Dispatchers.IO) {
+                    IncomingShareHelper.splitAndCacheIncomingUris(
+                        context = ctx,
+                        uris = listOf(uri),
+                        stagingDir = stagingDir,
+                        zipCacheDir = zipCacheDir,
+                        onProgress = { pct, currentName, _, _ ->
+                            val lbl = if (isZip) "Menyiapkan $currentName..." else "Streaming $currentName..."
+                            _intakeProgress.value = OperationProgressState(true, lbl, pct, currentName)
+                            onProgress(lbl, pct, currentName)
+                        }
+                    )
+                }
+
+                if (splitResult.pendingZipFiles.isNotEmpty()) {
+                    val zipItem = splitResult.pendingZipFiles.first().let { pending ->
+                        PendingZipIntakeItem(
+                            tempCachePath = pending.tempCacheFile.absolutePath,
+                            displayName = pending.displayName,
+                            sizeBytes = pending.sizeBytes,
+                            sourceLabel = sourceLabel,
+                            sourceModeName = "ARCHIVE"
+                        )
+                    }
+                    if (cfg.confirmZipArchiveChoice) {
+                        _intakeProgress.value = OperationProgressState()
+                        _pendingZipQueue.update { it + zipItem }
+                        onZipAwaitingChoice()
+                    } else {
+                        val loaded = processCachedZipItems(
+                            items = listOf(zipItem),
+                            extractZip = cfg.defaultExtractZipWhenPromptOff,
+                            removeGit = _uploaderState.value.removeGitFolders,
+                            smartGitignore = cfg.enableSmartGitignore,
+                            onProgress = onProgress
+                        )
+                        _intakeProgress.value = OperationProgressState()
+                        var conflicted = false
+                        var addedOut = 0
+                        var replacedOut = 0
+                        stageIncomingEntriesWithConflictCheck(
+                            incoming = loaded,
+                            archiveLabel = displayName,
+                            folderLabel = null,
+                            sourceModeName = "ARCHIVE",
+                            onMerged = { a, r, _ -> addedOut = a; replacedOut = r },
+                            onConflictQueued = { conflicted = true }
+                        )
+                        onCompleteNonZipOrAuto(addedOut, replacedOut, displayName, conflicted)
+                    }
+                } else if (splitResult.nonZipEntries.isNotEmpty()) {
+                    _intakeProgress.value = OperationProgressState()
+                    var conflicted = false
+                    var addedOut = 0
+                    var replacedOut = 0
+                    stageIncomingEntriesWithConflictCheck(
+                        incoming = splitResult.nonZipEntries,
+                        archiveLabel = displayName,
+                        folderLabel = null,
+                        sourceModeName = "ARCHIVE",
+                        onMerged = { a, r, _ -> addedOut = a; replacedOut = r },
+                        onConflictQueued = { conflicted = true }
+                    )
+                    onCompleteNonZipOrAuto(addedOut, replacedOut, displayName, conflicted)
+                } else {
+                    _intakeProgress.value = OperationProgressState()
+                    onError("Tidak dapat membaca berkas '$displayName'.")
+                }
+            } catch (e: Exception) {
+                _intakeProgress.value = OperationProgressState()
+                onError(e.localizedMessage ?: "Gagal memuat berkas")
+            }
+        }
+    }
+
+    fun prepareUrlLinkWithZipChoice(
+        url: String,
+        onProgress: (String, Int, String?) -> Unit = { _, _, _ -> },
+        onCompleteNonZipOrAuto: (addedCount: Int, archiveLabel: String, hasConflict: Boolean) -> Unit = { _, _, _ -> },
+        onZipAwaitingChoice: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isBlank()) {
+            onError("URL arsip tidak boleh kosong.")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val cfg = repository.dbHelper.configState.value
+                val fileName = cleanUrl.substringAfterLast('/').substringBefore('?').ifBlank { "archive.zip" }
+                _intakeProgress.value = OperationProgressState(true, "Menghubungi URL...", 4, fileName)
+                onProgress("Menghubungi URL...", 4, fileName)
+
+                val zipCacheDir = File(repository.getIntakeStagingDir(), "zip_pending_cache").apply { mkdirs() }
+                val cacheFile = File(zipCacheDir, "url_${System.currentTimeMillis()}_$fileName")
+
+                val copiedBytes = withContext(Dispatchers.IO) {
+                    val conn = java.net.URL(cleanUrl).openConnection()
+                    conn.connectTimeout = 15000
+                    conn.readTimeout = 30000
+                    val contentLen = conn.contentLengthLong
+                    var totalRead = 0L
+                    conn.getInputStream().use { input ->
+                        FileOutputStream(cacheFile).use { fos ->
+                            val buf = ByteArray(16 * 1024)
+                            var n: Int
+                            while (input.read(buf).also { n = it } != -1) {
+                                totalRead += n
+                                if (totalRead > ZipExtractor.MAX_FILE_BYTES) {
+                                    cacheFile.delete()
+                                    throw IllegalStateException("File dari URL melebihi batas 100 MB.")
+                                }
+                                fos.write(buf, 0, n)
+                                val pct = ProgressMath.streamDownloadPercent(totalRead, contentLen, 6, 96)
+                                val lbl = "Mengunduh $fileName (${ZipExtractor.formatSize(totalRead)})"
+                                _intakeProgress.value = OperationProgressState(true, lbl, pct, fileName)
+                                onProgress(lbl, pct, fileName)
+                            }
+                        }
+                    }
+                    totalRead
+                }
+
+                val isZip = StagingOperationsHelper.isZipArchive(fileName, null) || fileName.endsWith(".zip", ignoreCase = true)
+                if (isZip && cfg.confirmZipArchiveChoice) {
+                    _intakeProgress.value = OperationProgressState()
+                    _pendingZipQueue.update {
+                        it + PendingZipIntakeItem(
+                            tempCachePath = cacheFile.absolutePath,
+                            displayName = fileName,
+                            sizeBytes = copiedBytes,
+                            sourceLabel = "Link URL",
+                            sourceModeName = "LINK"
+                        )
+                    }
+                    onZipAwaitingChoice()
+                } else {
+                    val extractZip = if (isZip) cfg.defaultExtractZipWhenPromptOff else false
+                    val zipItem = PendingZipIntakeItem(
+                        tempCachePath = cacheFile.absolutePath,
+                        displayName = fileName,
+                        sizeBytes = copiedBytes,
+                        sourceLabel = "Link URL",
+                        sourceModeName = "LINK"
+                    )
+                    val loaded = processCachedZipItems(
+                        items = listOf(zipItem),
+                        extractZip = extractZip,
+                        removeGit = _uploaderState.value.removeGitFolders,
+                        smartGitignore = cfg.enableSmartGitignore,
+                        onProgress = onProgress
+                    )
+                    _intakeProgress.value = OperationProgressState()
+                    var conflicted = false
+                    var addedOut = 0
+                    stageIncomingEntriesWithConflictCheck(
+                        incoming = loaded,
+                        archiveLabel = fileName,
+                        folderLabel = null,
+                        sourceModeName = "LINK",
+                        onMerged = { a, _, _ -> addedOut = a },
+                        onConflictQueued = { conflicted = true }
+                    )
+                    onCompleteNonZipOrAuto(addedOut, fileName, conflicted)
+                }
+            } catch (e: Exception) {
+                _intakeProgress.value = OperationProgressState()
+                onError(e.localizedMessage ?: "Gagal mengunduh dari URL")
+            }
+        }
+    }
+
+    fun resolvePendingZipChoice(
+        extractZip: Boolean,
+        applyToAll: Boolean = false,
+        smartGitignoreOverride: Boolean? = null,
+        onProgress: (String, Int, String?) -> Unit = { _, _, _ -> },
+        onDone: (processedEntries: List<FileEntry>, modeLabel: String, hasConflict: Boolean) -> Unit = { _, _, _ -> },
+        onError: (String) -> Unit = {}
+    ) {
+        val currentQueue = _pendingZipQueue.value
+        if (currentQueue.isEmpty()) return
+
+        val toProcess = if (applyToAll) currentQueue else listOf(currentQueue.first())
+        val remaining = if (applyToAll) emptyList() else currentQueue.drop(1)
+        _pendingZipQueue.value = remaining
+
+        viewModelScope.launch {
+            try {
+                val cfg = repository.dbHelper.configState.value
+                val smartIgnore = smartGitignoreOverride ?: cfg.enableSmartGitignore
+                val loaded = processCachedZipItems(
+                    items = toProcess,
+                    extractZip = extractZip,
+                    removeGit = _uploaderState.value.removeGitFolders,
+                    smartGitignore = smartIgnore,
+                    onProgress = onProgress
+                )
+                val label = if (toProcess.size == 1) toProcess.first().displayName else "${toProcess.size} arsip ZIP"
+                val srcMode = toProcess.first().sourceModeName
+                val archiveMode = if (extractZip) UploadArchiveMode.ATOMIC_EXTRACT else UploadArchiveMode.RAW_ZIP
+                _uploaderState.update { it.copy(archiveMode = archiveMode) }
+
+                var conflicted = false
+                stageIncomingEntriesWithConflictCheck(
+                    incoming = loaded,
+                    archiveLabel = label,
+                    folderLabel = null,
+                    sourceModeName = srcMode,
+                    onConflictQueued = { conflicted = true }
+                )
+                _intakeProgress.value = OperationProgressState()
+                val modeLabel = if (extractZip) "Diekstrak (${loaded.size} berkas)" else "ZIP Utuh (${toProcess.size} berkas)"
+                onDone(loaded, modeLabel, conflicted)
+            } catch (e: Exception) {
+                _intakeProgress.value = OperationProgressState()
+                onError(e.localizedMessage ?: "Gagal memproses arsip ZIP")
+            }
+        }
+    }
+
+    fun cancelPendingZipChoice(cancelAll: Boolean = false) {
+        val currentQueue = _pendingZipQueue.value
+        if (currentQueue.isEmpty()) return
+        val cancelled = if (cancelAll) currentQueue else listOf(currentQueue.first())
+        _pendingZipQueue.value = if (cancelAll) emptyList() else currentQueue.drop(1)
+        viewModelScope.launch(Dispatchers.IO) {
+            cancelled.forEach { item ->
+                runCatching { File(item.tempCachePath).delete() }
+            }
+        }
+    }
+
+    private suspend fun processCachedZipItems(
+        items: List<PendingZipIntakeItem>,
+        extractZip: Boolean,
+        removeGit: Boolean,
+        smartGitignore: Boolean,
+        onProgress: (String, Int, String?) -> Unit
+    ): List<FileEntry> = withContext(Dispatchers.IO) {
+        val stagingDir = File(repository.getIntakeStagingDir(), "zip_res_${System.currentTimeMillis()}").apply { mkdirs() }
+        val result = mutableListOf<FileEntry>()
+        items.forEachIndexed { idx, item ->
+            val cacheFile = File(item.tempCachePath)
+            if (!cacheFile.exists()) {
+                throw IllegalStateException("Cache sementara untuk ${item.displayName} tidak ditemukan.")
+            }
+            try {
+                FileInputStream(cacheFile).use { stream ->
+                    if (extractZip) {
+                        val startLbl = "Mengekstrak ${item.displayName}..."
+                        _intakeProgress.value = OperationProgressState(true, startLbl, 5, item.displayName)
+                        onProgress(startLbl, 5, item.displayName)
+                        val extracted = ZipExtractor.extractZipToStaging(
+                            inputStream = stream,
+                            stagingDir = stagingDir,
+                            removeGit = removeGit,
+                            smartGitignore = smartGitignore,
+                            expectedInputBytes = item.sizeBytes,
+                            onProgressPercent = { pct, count, path, totalBytes ->
+                                val lbl = "Ekstrak $count berkas (${ZipExtractor.formatSize(totalBytes)})"
+                                val overallPct = (((idx.toFloat() + pct / 100f) / items.size.coerceAtLeast(1)) * 100f).toInt().coerceIn(4, 99)
+                                _intakeProgress.value = OperationProgressState(true, lbl, overallPct, path)
+                                onProgress(lbl, overallPct, path)
+                            }
+                        )
+                        result.addAll(extracted)
+                    } else {
+                        val startLbl = "Menyiapkan ZIP utuh ${item.displayName}..."
+                        _intakeProgress.value = OperationProgressState(true, startLbl, 10, item.displayName)
+                        onProgress(startLbl, 10, item.displayName)
+                        val rawEntry = ZipExtractor.readRawToStaging(
+                            inputStream = stream,
+                            targetPath = item.displayName,
+                            stagingDir = stagingDir,
+                            expectedInputBytes = item.sizeBytes,
+                            onProgressPercent = { pct, bytesRead ->
+                                val lbl = "Menyiapkan ${item.displayName} (${ZipExtractor.formatSize(bytesRead)})"
+                                _intakeProgress.value = OperationProgressState(true, lbl, pct, item.displayName)
+                                onProgress(lbl, pct, item.displayName)
+                            }
+                        )
+                        result.add(rawEntry)
+                    }
+                }
+            } finally {
+                runCatching { cacheFile.delete() }
+            }
+        }
+        result
     }
 
     // Dashboard Manual Refresh (Zero auto-reset on tab revisit)
@@ -1079,22 +1529,40 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
             runCatching { File(target.localStagingPath).delete() }
         }
         val nextList = current.filterNot { it.path == path }
-        repository.dbHelper.replaceAllStagedFiles(nextList)
+        val nextModified = repository.dbHelper.modifiedStagedPaths.value - path
+        _uploaderState.update { st ->
+            st.copy(
+                entries = nextList,
+                totalStagedBytes = nextList.sumOf { it.size },
+                assignedPartByPath = st.assignedPartByPath - path
+            )
+        }
+        repository.dbHelper.replaceAllStagedFiles(nextList, nextModified)
     }
 
     fun renameStagedPath(oldPath: String, nextPath: String) {
+        val cleanNext = StagingOperationsHelper.cleanRelativePath(nextPath)
+        if (cleanNext.isBlank()) return
         val current = _uploaderState.value.entries
         val nextList = current.map {
-            if (it.path == oldPath) it.copy(path = nextPath, rawRelativePath = nextPath) else it
+            if (it.path == oldPath) it.copy(path = cleanNext, rawRelativePath = cleanNext) else it
         }
-        val nextModified = repository.dbHelper.modifiedStagedPaths.value.map {
-            if (it == oldPath) nextPath else it
-        }.toSet() + nextPath
+        val nextModified = (repository.dbHelper.modifiedStagedPaths.value - oldPath) + cleanNext
+        _uploaderState.update { st ->
+            val nextMap = st.assignedPartByPath.toMutableMap()
+            val prevPart = nextMap.remove(oldPath)
+            if (prevPart != null) nextMap[cleanNext] = prevPart
+            st.copy(
+                entries = nextList,
+                totalStagedBytes = nextList.sumOf { it.size },
+                assignedPartByPath = nextMap
+            )
+        }
         repository.dbHelper.replaceAllStagedFiles(nextList, nextModified)
     }
 
     fun copyOrMoveStagedPath(source: FileEntry, destFolder: String, isCopy: Boolean): String {
-        val folder = destFolder.trim().trim('/')
+        val folder = StagingOperationsHelper.sanitizeFolderName(destFolder)
         val fileName = source.path.substringAfterLast('/')
         val nextPath = if (folder.isBlank()) fileName else "$folder/$fileName"
         val current = _uploaderState.value.entries
@@ -1113,8 +1581,123 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
             current.filterNot { it.path == source.path || it.path == nextPath } + newItem
         }
         val nextModified = (repository.dbHelper.modifiedStagedPaths.value - (if (isCopy) emptySet() else setOf(source.path))) + nextPath
+        _uploaderState.update { st ->
+            val nextMap = st.assignedPartByPath.toMutableMap()
+            val part = if (isCopy) nextMap[source.path] else nextMap.remove(source.path)
+            if (part != null) nextMap[nextPath] = part
+            st.copy(
+                entries = nextList,
+                totalStagedBytes = nextList.sumOf { it.size },
+                assignedPartByPath = nextMap
+            )
+        }
         repository.dbHelper.replaceAllStagedFiles(nextList, nextModified)
         return nextPath
+    }
+
+    fun wrapRootLooseFilesIntoFolder(rawFolderName: String): Result<StagingTransformResult> {
+        return runCatching {
+            val st = _uploaderState.value
+            val mod = repository.dbHelper.modifiedStagedPaths.value
+            val result = StagingOperationsHelper.wrapRootLooseFilesIntoFolder(
+                entries = st.entries,
+                modifiedPaths = mod,
+                assignedPartByPath = st.assignedPartByPath,
+                rawFolderName = rawFolderName
+            )
+            _uploaderState.update {
+                it.copy(
+                    entries = result.entries,
+                    totalStagedBytes = result.entries.sumOf { e -> e.size },
+                    assignedPartByPath = result.assignedPartByPath
+                )
+            }
+            repository.dbHelper.replaceAllStagedFiles(result.entries, result.modifiedPaths)
+            result
+        }
+    }
+
+    fun renameStagedFolder(oldFolderPath: String, rawNewFolderName: String): Result<StagingTransformResult> {
+        return runCatching {
+            val st = _uploaderState.value
+            val mod = repository.dbHelper.modifiedStagedPaths.value
+            val result = StagingOperationsHelper.renameStagedFolder(
+                entries = st.entries,
+                modifiedPaths = mod,
+                assignedPartByPath = st.assignedPartByPath,
+                oldFolderPath = oldFolderPath,
+                rawNewFolderName = rawNewFolderName
+            )
+            _uploaderState.update {
+                it.copy(
+                    entries = result.entries,
+                    totalStagedBytes = result.entries.sumOf { e -> e.size },
+                    assignedPartByPath = result.assignedPartByPath
+                )
+            }
+            repository.dbHelper.replaceAllStagedFiles(result.entries, result.modifiedPaths)
+            result
+        }
+    }
+
+    fun copyOrMoveStagedFolder(sourceFolderPath: String, destParentFolder: String, isCopy: Boolean): Result<StagingTransformResult> {
+        return runCatching {
+            val st = _uploaderState.value
+            val mod = repository.dbHelper.modifiedStagedPaths.value
+            val copyDir = File(getApplication<Application>().filesDir, "kruzen_staging_workspace")
+            val result = StagingOperationsHelper.copyOrMoveStagedFolder(
+                entries = st.entries,
+                modifiedPaths = mod,
+                assignedPartByPath = st.assignedPartByPath,
+                sourceFolderPath = sourceFolderPath,
+                destParentFolder = destParentFolder,
+                isCopy = isCopy,
+                workspaceDir = copyDir
+            )
+            _uploaderState.update {
+                it.copy(
+                    entries = result.entries,
+                    totalStagedBytes = result.entries.sumOf { e -> e.size },
+                    assignedPartByPath = result.assignedPartByPath
+                )
+            }
+            repository.dbHelper.replaceAllStagedFiles(result.entries, result.modifiedPaths)
+            result
+        }
+    }
+
+    fun deleteStagedFolder(folderPath: String): Int {
+        val cleanFolder = StagingOperationsHelper.sanitizeFolderName(folderPath)
+        if (cleanFolder.isBlank()) return 0
+        val prefix = "$cleanFolder/"
+        val current = _uploaderState.value.entries
+        val toRemove = current.filter {
+            val clean = StagingOperationsHelper.cleanRelativePath(it.path)
+            clean.startsWith(prefix) || clean == cleanFolder
+        }
+        if (toRemove.isEmpty()) return 0
+        val remaining = current.filterNot {
+            val clean = StagingOperationsHelper.cleanRelativePath(it.path)
+            clean.startsWith(prefix) || clean == cleanFolder
+        }
+        val remainingLocalPaths = remaining.mapNotNull { it.localStagingPath }.toSet()
+        toRemove.forEach { removed ->
+            val lp = removed.localStagingPath
+            if (!lp.isNullOrBlank() && lp !in remainingLocalPaths) {
+                runCatching { File(lp).delete() }
+            }
+        }
+        val removedPaths = toRemove.map { it.path }.toSet()
+        val nextMod = repository.dbHelper.modifiedStagedPaths.value - removedPaths
+        _uploaderState.update { st ->
+            st.copy(
+                entries = remaining,
+                totalStagedBytes = remaining.sumOf { it.size },
+                assignedPartByPath = st.assignedPartByPath - removedPaths
+            )
+        }
+        repository.dbHelper.replaceAllStagedFiles(remaining, nextMod)
+        return toRemove.size
     }
 
     fun toggleIncludeParentFolder(includeParent: Boolean) {

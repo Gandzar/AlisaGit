@@ -59,6 +59,12 @@ data class AppConfigEntity(
     val logTxtIncludeRepoName: Boolean = true,
     val logTxtIncludeBuildName: Boolean = true,
     val logTxtDefaultErrorOnly: Boolean = true,
+    val confirmZipArchiveChoice: Boolean = true,
+    val defaultExtractZipWhenPromptOff: Boolean = true,
+    val enableWrapToFolderAction: Boolean = true,
+    val enableInlineUploadFileManager: Boolean = true,
+    val enableAboutMenuShortcut: Boolean = true,
+    val showAboutBaseInspirationCard: Boolean = true,
     val themeSettings: ThemeSettingsEntity = ThemeSettingsEntity()
 ) {
     val effectiveClientId: String
@@ -99,7 +105,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
 
     companion object {
         const val DATABASE_NAME = "kruzenlab_backend.db"
-        const val DATABASE_VERSION = 11
+        const val DATABASE_VERSION = 12
 
         private const val TABLE_CONFIG = "app_config"
         private const val COL_ID = "id"
@@ -155,6 +161,12 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         private const val COL_LOG_TXT_INCLUDE_REPO = "log_txt_include_repo_name"
         private const val COL_LOG_TXT_INCLUDE_BUILD = "log_txt_include_build_name"
         private const val COL_LOG_TXT_DEFAULT_ERROR_ONLY = "log_txt_default_error_only"
+        private const val COL_CONFIRM_ZIP_CHOICE = "confirm_zip_archive_choice"
+        private const val COL_DEFAULT_EXTRACT_ZIP = "default_extract_zip_prompt_off"
+        private const val COL_ENABLE_WRAP_FOLDER = "enable_wrap_to_folder_action"
+        private const val COL_ENABLE_INLINE_UPLOAD_FM = "enable_inline_upload_file_manager"
+        private const val COL_ENABLE_ABOUT_MENU = "enable_about_menu_shortcut"
+        private const val COL_SHOW_ABOUT_BASE = "show_about_base_inspiration_card"
 
         private const val TABLE_ACCOUNTS = "saved_accounts"
         private const val COL_ACC_LOGIN = "login"
@@ -341,7 +353,13 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                 $COL_CONFIRM_LOG_TXT_TWO_PART INTEGER DEFAULT 1,
                 $COL_LOG_TXT_INCLUDE_REPO INTEGER DEFAULT 1,
                 $COL_LOG_TXT_INCLUDE_BUILD INTEGER DEFAULT 1,
-                $COL_LOG_TXT_DEFAULT_ERROR_ONLY INTEGER DEFAULT 1
+                $COL_LOG_TXT_DEFAULT_ERROR_ONLY INTEGER DEFAULT 1,
+                $COL_CONFIRM_ZIP_CHOICE INTEGER DEFAULT 1,
+                $COL_DEFAULT_EXTRACT_ZIP INTEGER DEFAULT 1,
+                $COL_ENABLE_WRAP_FOLDER INTEGER DEFAULT 1,
+                $COL_ENABLE_INLINE_UPLOAD_FM INTEGER DEFAULT 1,
+                $COL_ENABLE_ABOUT_MENU INTEGER DEFAULT 1,
+                $COL_SHOW_ABOUT_BASE INTEGER DEFAULT 1
             )
             """.trimIndent()
         )
@@ -450,6 +468,12 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_LOG_TXT_INCLUDE_REPO, 1)
             put(COL_LOG_TXT_INCLUDE_BUILD, 1)
             put(COL_LOG_TXT_DEFAULT_ERROR_ONLY, 1)
+            put(COL_CONFIRM_ZIP_CHOICE, 1)
+            put(COL_DEFAULT_EXTRACT_ZIP, 1)
+            put(COL_ENABLE_WRAP_FOLDER, 1)
+            put(COL_ENABLE_INLINE_UPLOAD_FM, 1)
+            put(COL_ENABLE_ABOUT_MENU, 1)
+            put(COL_SHOW_ABOUT_BASE, 1)
         }
         db.insertWithOnConflict(TABLE_CONFIG, null, initialValues, SQLiteDatabase.CONFLICT_IGNORE)
     }
@@ -624,6 +648,14 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             ensureTableColumn(db, TABLE_CONFIG, COL_LOG_TXT_INCLUDE_BUILD, "INTEGER DEFAULT 1")
             ensureTableColumn(db, TABLE_CONFIG, COL_LOG_TXT_DEFAULT_ERROR_ONLY, "INTEGER DEFAULT 1")
         }
+        if (oldVersion < 12) {
+            ensureTableColumn(db, TABLE_CONFIG, COL_CONFIRM_ZIP_CHOICE, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_DEFAULT_EXTRACT_ZIP, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_WRAP_FOLDER, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_INLINE_UPLOAD_FM, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_ABOUT_MENU, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_SHOW_ABOUT_BASE, "INTEGER DEFAULT 1")
+        }
     }
 
     private fun android.database.Cursor.getIntOrDefault(col: String, default: Int): Int {
@@ -693,6 +725,12 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                     logTxtIncludeRepoName = cursor.getIntOrDefault(COL_LOG_TXT_INCLUDE_REPO, 1) == 1,
                     logTxtIncludeBuildName = cursor.getIntOrDefault(COL_LOG_TXT_INCLUDE_BUILD, 1) == 1,
                     logTxtDefaultErrorOnly = cursor.getIntOrDefault(COL_LOG_TXT_DEFAULT_ERROR_ONLY, 1) == 1,
+                    confirmZipArchiveChoice = cursor.getIntOrDefault(COL_CONFIRM_ZIP_CHOICE, 1) == 1,
+                    defaultExtractZipWhenPromptOff = cursor.getIntOrDefault(COL_DEFAULT_EXTRACT_ZIP, 1) == 1,
+                    enableWrapToFolderAction = cursor.getIntOrDefault(COL_ENABLE_WRAP_FOLDER, 1) == 1,
+                    enableInlineUploadFileManager = cursor.getIntOrDefault(COL_ENABLE_INLINE_UPLOAD_FM, 1) == 1,
+                    enableAboutMenuShortcut = cursor.getIntOrDefault(COL_ENABLE_ABOUT_MENU, 1) == 1,
+                    showAboutBaseInspirationCard = cursor.getIntOrDefault(COL_SHOW_ABOUT_BASE, 1) == 1,
                     themeSettings = ThemeSettingsEntity(
                         themeMode = themeMode,
                         fontScale = cursor.getFloatOrDefault(COL_FONT_SCALE, 1.0f).coerceIn(0.8f, 1.4f),
@@ -780,6 +818,12 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_LOG_TXT_INCLUDE_REPO, if (normalized.logTxtIncludeRepoName) 1 else 0)
             put(COL_LOG_TXT_INCLUDE_BUILD, if (normalized.logTxtIncludeBuildName) 1 else 0)
             put(COL_LOG_TXT_DEFAULT_ERROR_ONLY, if (normalized.logTxtDefaultErrorOnly) 1 else 0)
+            put(COL_CONFIRM_ZIP_CHOICE, if (normalized.confirmZipArchiveChoice) 1 else 0)
+            put(COL_DEFAULT_EXTRACT_ZIP, if (normalized.defaultExtractZipWhenPromptOff) 1 else 0)
+            put(COL_ENABLE_WRAP_FOLDER, if (normalized.enableWrapToFolderAction) 1 else 0)
+            put(COL_ENABLE_INLINE_UPLOAD_FM, if (normalized.enableInlineUploadFileManager) 1 else 0)
+            put(COL_ENABLE_ABOUT_MENU, if (normalized.enableAboutMenuShortcut) 1 else 0)
+            put(COL_SHOW_ABOUT_BASE, if (normalized.showAboutBaseInspirationCard) 1 else 0)
         }
         val rows = db.update(TABLE_CONFIG, values, "$COL_ID = 1", null)
         if (rows == 0) {

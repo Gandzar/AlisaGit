@@ -105,8 +105,15 @@ fun SettingsHubScreen(
                 badgeText = if (commitHistory.isNotEmpty()) "${commitHistory.size} commit" else null
             ),
             SettingsMenuEntry(
+                title = "Tentang Aplikasi",
+                subtitle = "Profil pengembang Gandzar, AlisaGit & Base XIYU-GITHUB-UPLOADER",
+                icon = Icons.Default.AutoAwesome,
+                targetScreen = Screen.About,
+                testTag = "settings_item_tentang_aplikasi"
+            ),
+            SettingsMenuEntry(
                 title = "Info Sistem & Versi",
-                subtitle = "Detail perangkat, versi build, dan informasi aplikasi",
+                subtitle = "Detail perangkat, versi build, dan laporan diagnostik",
                 icon = Icons.Default.Info,
                 targetScreen = Screen.SettingsSystemInfo,
                 testTag = "settings_item_about"

@@ -578,6 +578,12 @@ data class AppConfigBackupPayload(
     val logTxtIncludeRepoName: Boolean = true,
     val logTxtIncludeBuildName: Boolean = true,
     val logTxtDefaultErrorOnly: Boolean = true,
+    val confirmZipArchiveChoice: Boolean = true,
+    val defaultExtractZipWhenPromptOff: Boolean = true,
+    val enableWrapToFolderAction: Boolean = true,
+    val enableInlineUploadFileManager: Boolean = true,
+    val enableAboutMenuShortcut: Boolean = true,
+    val showAboutBaseInspirationCard: Boolean = true,
     val themeSettings: ThemeSettingsEntity = ThemeSettingsEntity(),
     val webhooks: List<RepoWebhookEntity> = emptyList()
 )
