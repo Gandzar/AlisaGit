@@ -8,6 +8,9 @@ import dev.bagja.alisagit.data.model.AccountEntity
 import dev.bagja.alisagit.data.model.AppConfigBackupPayload
 import dev.bagja.alisagit.data.model.DownloadRecord
 import dev.bagja.alisagit.data.model.FileEntry
+import dev.bagja.alisagit.data.model.NotificationDurationMode
+import dev.bagja.alisagit.data.model.NotificationPosition
+import dev.bagja.alisagit.data.model.NotificationStyleMode
 import dev.bagja.alisagit.data.model.RepoUpstreamEntity
 import dev.bagja.alisagit.data.model.RepoWebhookEntity
 import dev.bagja.alisagit.data.model.ThemeMode
@@ -65,6 +68,15 @@ data class AppConfigEntity(
     val enableInlineUploadFileManager: Boolean = true,
     val enableAboutMenuShortcut: Boolean = true,
     val showAboutBaseInspirationCard: Boolean = true,
+    val notificationStyleMode: NotificationStyleMode = NotificationStyleMode.ISLAND,
+    val notificationPosition: NotificationPosition = NotificationPosition.TOP,
+    val notificationDurationMode: NotificationDurationMode = NotificationDurationMode.NORMAL_4000,
+    val enableFloatingToastEngine: Boolean = true,
+    val enableToastHaptic: Boolean = true,
+    val enableParallelNativeToast: Boolean = false,
+    val enableBackgroundCriticalNativeToast: Boolean = true,
+    val enableToastDetailedInfo: Boolean = true,
+    val enableHttpErrorFloatingToast: Boolean = true,
     val themeSettings: ThemeSettingsEntity = ThemeSettingsEntity()
 ) {
     val effectiveClientId: String
@@ -105,7 +117,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
 
     companion object {
         const val DATABASE_NAME = "kruzenlab_backend.db"
-        const val DATABASE_VERSION = 12
+        const val DATABASE_VERSION = 13
 
         private const val TABLE_CONFIG = "app_config"
         private const val COL_ID = "id"
@@ -167,6 +179,15 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         private const val COL_ENABLE_INLINE_UPLOAD_FM = "enable_inline_upload_file_manager"
         private const val COL_ENABLE_ABOUT_MENU = "enable_about_menu_shortcut"
         private const val COL_SHOW_ABOUT_BASE = "show_about_base_inspiration_card"
+        private const val COL_NOTIF_STYLE_MODE = "notification_style_mode"
+        private const val COL_NOTIF_POSITION = "notification_position"
+        private const val COL_NOTIF_DURATION = "notification_duration_mode"
+        private const val COL_ENABLE_TOAST_ENGINE = "enable_floating_toast_engine"
+        private const val COL_ENABLE_TOAST_HAPTIC = "enable_toast_haptic"
+        private const val COL_ENABLE_PARALLEL_NATIVE_TOAST = "enable_parallel_native_toast"
+        private const val COL_ENABLE_BG_CRITICAL_TOAST = "enable_bg_critical_native_toast"
+        private const val COL_ENABLE_TOAST_DETAIL = "enable_toast_detailed_info"
+        private const val COL_ENABLE_HTTP_ERR_TOAST = "enable_http_error_floating_toast"
 
         private const val TABLE_ACCOUNTS = "saved_accounts"
         private const val COL_ACC_LOGIN = "login"
@@ -359,7 +380,16 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                 $COL_ENABLE_WRAP_FOLDER INTEGER DEFAULT 1,
                 $COL_ENABLE_INLINE_UPLOAD_FM INTEGER DEFAULT 1,
                 $COL_ENABLE_ABOUT_MENU INTEGER DEFAULT 1,
-                $COL_SHOW_ABOUT_BASE INTEGER DEFAULT 1
+                $COL_SHOW_ABOUT_BASE INTEGER DEFAULT 1,
+                $COL_NOTIF_STYLE_MODE TEXT DEFAULT 'ISLAND',
+                $COL_NOTIF_POSITION TEXT DEFAULT 'TOP',
+                $COL_NOTIF_DURATION TEXT DEFAULT 'NORMAL_4000',
+                $COL_ENABLE_TOAST_ENGINE INTEGER DEFAULT 1,
+                $COL_ENABLE_TOAST_HAPTIC INTEGER DEFAULT 1,
+                $COL_ENABLE_PARALLEL_NATIVE_TOAST INTEGER DEFAULT 0,
+                $COL_ENABLE_BG_CRITICAL_TOAST INTEGER DEFAULT 1,
+                $COL_ENABLE_TOAST_DETAIL INTEGER DEFAULT 1,
+                $COL_ENABLE_HTTP_ERR_TOAST INTEGER DEFAULT 1
             )
             """.trimIndent()
         )
@@ -474,6 +504,15 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_ENABLE_INLINE_UPLOAD_FM, 1)
             put(COL_ENABLE_ABOUT_MENU, 1)
             put(COL_SHOW_ABOUT_BASE, 1)
+            put(COL_NOTIF_STYLE_MODE, NotificationStyleMode.ISLAND.name)
+            put(COL_NOTIF_POSITION, NotificationPosition.TOP.name)
+            put(COL_NOTIF_DURATION, NotificationDurationMode.NORMAL_4000.name)
+            put(COL_ENABLE_TOAST_ENGINE, 1)
+            put(COL_ENABLE_TOAST_HAPTIC, 1)
+            put(COL_ENABLE_PARALLEL_NATIVE_TOAST, 0)
+            put(COL_ENABLE_BG_CRITICAL_TOAST, 1)
+            put(COL_ENABLE_TOAST_DETAIL, 1)
+            put(COL_ENABLE_HTTP_ERR_TOAST, 1)
         }
         db.insertWithOnConflict(TABLE_CONFIG, null, initialValues, SQLiteDatabase.CONFLICT_IGNORE)
     }
@@ -656,6 +695,17 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_ABOUT_MENU, "INTEGER DEFAULT 1")
             ensureTableColumn(db, TABLE_CONFIG, COL_SHOW_ABOUT_BASE, "INTEGER DEFAULT 1")
         }
+        if (oldVersion < 13) {
+            ensureTableColumn(db, TABLE_CONFIG, COL_NOTIF_STYLE_MODE, "TEXT DEFAULT 'ISLAND'")
+            ensureTableColumn(db, TABLE_CONFIG, COL_NOTIF_POSITION, "TEXT DEFAULT 'TOP'")
+            ensureTableColumn(db, TABLE_CONFIG, COL_NOTIF_DURATION, "TEXT DEFAULT 'NORMAL_4000'")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_TOAST_ENGINE, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_TOAST_HAPTIC, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_PARALLEL_NATIVE_TOAST, "INTEGER DEFAULT 0")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_BG_CRITICAL_TOAST, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_TOAST_DETAIL, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_HTTP_ERR_TOAST, "INTEGER DEFAULT 1")
+        }
     }
 
     private fun android.database.Cursor.getIntOrDefault(col: String, default: Int): Int {
@@ -731,6 +781,21 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                     enableInlineUploadFileManager = cursor.getIntOrDefault(COL_ENABLE_INLINE_UPLOAD_FM, 1) == 1,
                     enableAboutMenuShortcut = cursor.getIntOrDefault(COL_ENABLE_ABOUT_MENU, 1) == 1,
                     showAboutBaseInspirationCard = cursor.getIntOrDefault(COL_SHOW_ABOUT_BASE, 1) == 1,
+                    notificationStyleMode = NotificationStyleMode.fromNameOrId(
+                        cursor.getStringOrDefault(COL_NOTIF_STYLE_MODE, NotificationStyleMode.ISLAND.name)
+                    ),
+                    notificationPosition = NotificationPosition.fromNameOrId(
+                        cursor.getStringOrDefault(COL_NOTIF_POSITION, NotificationPosition.TOP.name)
+                    ),
+                    notificationDurationMode = NotificationDurationMode.fromNameOrId(
+                        cursor.getStringOrDefault(COL_NOTIF_DURATION, NotificationDurationMode.NORMAL_4000.name)
+                    ),
+                    enableFloatingToastEngine = cursor.getIntOrDefault(COL_ENABLE_TOAST_ENGINE, 1) == 1,
+                    enableToastHaptic = cursor.getIntOrDefault(COL_ENABLE_TOAST_HAPTIC, 1) == 1,
+                    enableParallelNativeToast = cursor.getIntOrDefault(COL_ENABLE_PARALLEL_NATIVE_TOAST, 0) == 1,
+                    enableBackgroundCriticalNativeToast = cursor.getIntOrDefault(COL_ENABLE_BG_CRITICAL_TOAST, 1) == 1,
+                    enableToastDetailedInfo = cursor.getIntOrDefault(COL_ENABLE_TOAST_DETAIL, 1) == 1,
+                    enableHttpErrorFloatingToast = cursor.getIntOrDefault(COL_ENABLE_HTTP_ERR_TOAST, 1) == 1,
                     themeSettings = ThemeSettingsEntity(
                         themeMode = themeMode,
                         fontScale = cursor.getFloatOrDefault(COL_FONT_SCALE, 1.0f).coerceIn(0.8f, 1.4f),
@@ -824,6 +889,15 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_ENABLE_INLINE_UPLOAD_FM, if (normalized.enableInlineUploadFileManager) 1 else 0)
             put(COL_ENABLE_ABOUT_MENU, if (normalized.enableAboutMenuShortcut) 1 else 0)
             put(COL_SHOW_ABOUT_BASE, if (normalized.showAboutBaseInspirationCard) 1 else 0)
+            put(COL_NOTIF_STYLE_MODE, normalized.notificationStyleMode.name)
+            put(COL_NOTIF_POSITION, normalized.notificationPosition.name)
+            put(COL_NOTIF_DURATION, normalized.notificationDurationMode.name)
+            put(COL_ENABLE_TOAST_ENGINE, if (normalized.enableFloatingToastEngine) 1 else 0)
+            put(COL_ENABLE_TOAST_HAPTIC, if (normalized.enableToastHaptic) 1 else 0)
+            put(COL_ENABLE_PARALLEL_NATIVE_TOAST, if (normalized.enableParallelNativeToast) 1 else 0)
+            put(COL_ENABLE_BG_CRITICAL_TOAST, if (normalized.enableBackgroundCriticalNativeToast) 1 else 0)
+            put(COL_ENABLE_TOAST_DETAIL, if (normalized.enableToastDetailedInfo) 1 else 0)
+            put(COL_ENABLE_HTTP_ERR_TOAST, if (normalized.enableHttpErrorFloatingToast) 1 else 0)
         }
         val rows = db.update(TABLE_CONFIG, values, "$COL_ID = 1", null)
         if (rows == 0) {

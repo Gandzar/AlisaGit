@@ -384,10 +384,7 @@ fun DownloadsScreen(
                                 if (configState.enableAutoInstallApk && item.fileType == "apk") {
                                     Button(
                                         onClick = { requestOrLaunchApkInstall(item) },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color(0xFF15803D),
-                                            contentColor = Color.White
-                                        ),
+                                        colors = palette.filledButtonColors(containerColor = Color(0xFF15803D)),
                                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                         modifier = Modifier
@@ -455,7 +452,7 @@ fun DownloadsScreen(
                                             }
                                         },
                                         enabled = busyExtractId == null && busyPublicSaveId == null,
-                                        colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                        colors = palette.primaryButtonColors(),
                                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                                         contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
                                         modifier = Modifier
@@ -502,6 +499,8 @@ fun DownloadsScreen(
                                             }
                                         },
                                         enabled = busyExtractId == null && busyPublicSaveId == null,
+                                        border = palette.outlinedActionBorder(palette.border, enabled = busyExtractId == null && busyPublicSaveId == null),
+                                        colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
                                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                                         contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
                                         modifier = Modifier
@@ -547,6 +546,8 @@ fun DownloadsScreen(
                                             }
                                         },
                                         enabled = busyPublicSaveId == null,
+                                        border = palette.outlinedActionBorder(palette.border, enabled = busyPublicSaveId == null),
+                                        colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
                                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                         modifier = Modifier
@@ -578,6 +579,8 @@ fun DownloadsScreen(
                                             }
                                         }
                                     },
+                                    border = palette.outlinedActionBorder(palette.border),
+                                    colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
                                     shape = RoundedCornerShape(tokens.smallCornerRadius),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                     modifier = Modifier.height(34.dp)
@@ -592,6 +595,8 @@ fun DownloadsScreen(
                                         recordPendingExport = item
                                         exportDocumentLauncher.launch(item.fileName)
                                     },
+                                    border = palette.outlinedActionBorder(palette.border),
+                                    colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
                                     shape = RoundedCornerShape(tokens.smallCornerRadius),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                     modifier = Modifier.height(34.dp)

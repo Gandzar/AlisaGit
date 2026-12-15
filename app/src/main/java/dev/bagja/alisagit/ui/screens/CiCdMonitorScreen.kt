@@ -246,7 +246,7 @@ fun CiCdMonitorScreen(
                     Button(
                         onClick = { showRunWorkflowDialog = true },
                         enabled = selectedRepo != null,
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                        colors = palette.primaryButtonColors(),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier
@@ -254,7 +254,7 @@ fun CiCdMonitorScreen(
                             .height(42.dp)
                             .testTag("cicd_run_workflow_btn")
                     ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Run Workflow", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
@@ -262,6 +262,8 @@ fun CiCdMonitorScreen(
                     OutlinedButton(
                         onClick = { showGenerateWorkflowDialog = true },
                         enabled = selectedRepo != null,
+                        border = palette.outlinedActionBorder(palette.border, enabled = selectedRepo != null),
+                        colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier
@@ -269,9 +271,14 @@ fun CiCdMonitorScreen(
                             .height(42.dp)
                             .testTag("generate_workflow_btn")
                     ) {
-                        Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = palette.rose, modifier = Modifier.size(15.dp))
+                        Icon(
+                            Icons.Default.AutoFixHigh,
+                            contentDescription = null,
+                            tint = if (selectedRepo != null) palette.readableInk(palette.rose) else LocalContentColor.current,
+                            modifier = Modifier.size(15.dp)
+                        )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Gen YAML", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.dark, maxLines = 1, softWrap = false)
+                        Text("Gen YAML", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     }
 
                     OutlinedButton(
@@ -281,6 +288,8 @@ fun CiCdMonitorScreen(
                             }
                         },
                         enabled = selectedRepo != null,
+                        border = palette.outlinedActionBorder(palette.border, enabled = selectedRepo != null),
+                        colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier
@@ -288,9 +297,14 @@ fun CiCdMonitorScreen(
                             .height(42.dp)
                             .testTag("cicd_secrets_shortcut_btn")
                     ) {
-                        Icon(Icons.Default.Key, contentDescription = null, tint = palette.rose, modifier = Modifier.size(15.dp))
+                        Icon(
+                            Icons.Default.Key,
+                            contentDescription = null,
+                            tint = if (selectedRepo != null) palette.readableInk(palette.rose) else LocalContentColor.current,
+                            modifier = Modifier.size(15.dp)
+                        )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Secrets", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.dark, maxLines = 1, softWrap = false)
+                        Text("Secrets", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     }
                 }
 

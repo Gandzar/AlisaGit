@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,8 +29,7 @@ import dev.bagja.alisagit.data.repository.GitHubRepository
 import dev.bagja.alisagit.ui.components.LocalToastController
 import dev.bagja.alisagit.ui.components.ThinHighlightText
 import dev.bagja.alisagit.ui.navigation.Screen
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.ui.theme.nexora.DarkMode
 import dev.bagja.alisagit.ui.theme.nexora.MotionLevel
 import dev.bagja.alisagit.ui.theme.nexora.ThemePacks
@@ -82,11 +82,12 @@ fun SettingsAppearanceScreen(
                         updateConfigImmediate { it.copy(themeSettings = ThemeSettingsEntity()) }
                         toastController.showSuccess("Tema dikembalikan ke M3 Tonal Dark (AlisaGit)")
                     },
+                    colors = palette.textActionColors(palette.rose),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("reset_theme_btn")
                 ) {
-                    Text("Reset", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.rose)
+                    Text("Reset", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -98,6 +99,39 @@ fun SettingsAppearanceScreen(
                 .padding(horizontal = if (tokens.isCompact) 14.dp else 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Quick Shortcut to Notification & Floating Toast Engine
+            SettingsSectionCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = palette.rose, modifier = Modifier.size(20.dp))
+                        Column {
+                            Text("Notifikasi & Floating Toast Engine", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.dark)
+                            ThinHighlightText(
+                                text = "Gaya aktif: ${configState.notificationStyleMode.label} • ${configState.notificationPosition.label}",
+                                color = palette.textMuted
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { onNavigate(Screen.SettingsNotifications) },
+                        colors = palette.outlinedActionColors(palette.dark),
+                        border = palette.outlinedActionBorder(),
+                        shape = RoundedCornerShape(tokens.smallCornerRadius),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text("Atur", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
             // Mode Tema Tonal & Klasik
             SettingsSectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -146,6 +180,7 @@ fun SettingsAppearanceScreen(
                                         }
                                     },
                                     label = { Text(label, fontSize = 11.sp, maxLines = 1) },
+                                    colors = palette.filterChipColors(selectedContainer = palette.rose),
                                     shape = RoundedCornerShape(tokens.smallCornerRadius),
                                     modifier = Modifier
                                         .weight(1f)
@@ -166,7 +201,7 @@ fun SettingsAppearanceScreen(
 
                 Button(
                     onClick = { onNavigate(Screen.Appearance) },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = Color(0xFF0F1117)),
+                    colors = palette.accentButtonColors(),
                     shape = RoundedCornerShape(tokens.smallCornerRadius),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -207,6 +242,7 @@ fun SettingsAppearanceScreen(
                                 )
                             },
                             label = { Text(pack.name, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                            colors = palette.filterChipColors(selectedContainer = palette.rose),
                             shape = RoundedCornerShape(tokens.smallCornerRadius),
                             modifier = Modifier.minimumInteractiveComponentSize()
                         )
@@ -235,6 +271,7 @@ fun SettingsAppearanceScreen(
                                 }
                             },
                             label = { Text(label, fontSize = 11.sp, maxLines = 1) },
+                            colors = palette.filterChipColors(selectedContainer = palette.rose),
                             shape = RoundedCornerShape(tokens.smallCornerRadius),
                             modifier = Modifier
                                 .weight(1f)
@@ -258,6 +295,7 @@ fun SettingsAppearanceScreen(
                                     }
                                 },
                                 label = { Text(m.name, fontSize = 11.sp, maxLines = 1) },
+                                colors = palette.filterChipColors(selectedContainer = palette.rose),
                                 modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
                             )
                         }
@@ -294,6 +332,7 @@ fun SettingsAppearanceScreen(
                                 }
                             },
                             label = { Text(label, fontSize = 11.sp, maxLines = 1) },
+                            colors = palette.filterChipColors(selectedContainer = palette.rose),
                             shape = RoundedCornerShape(tokens.smallCornerRadius),
                             modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
                         )
@@ -315,6 +354,7 @@ fun SettingsAppearanceScreen(
                                 }
                             },
                             label = { Text("${radius}dp", fontSize = 11.sp, maxLines = 1) },
+                            colors = palette.filterChipColors(selectedContainer = palette.rose),
                             shape = RoundedCornerShape(radius.dp.coerceAtMost(14.dp)),
                             modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
                         )
@@ -335,6 +375,7 @@ fun SettingsAppearanceScreen(
                                 }
                             },
                             label = { Text(label, fontSize = 12.sp, maxLines = 1) },
+                            colors = palette.filterChipColors(selectedContainer = palette.rose),
                             shape = RoundedCornerShape(tokens.smallCornerRadius),
                             modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
                         )

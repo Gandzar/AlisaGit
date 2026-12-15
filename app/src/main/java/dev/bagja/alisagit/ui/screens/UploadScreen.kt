@@ -473,7 +473,7 @@ fun UploadScreen(
                             shape = RoundedCornerShape(14.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = palette.dark,
-                                selectedLabelColor = palette.cream
+                                selectedLabelColor = palette.contrastOn(palette.dark)
                             )
                         )
                         FilterChip(
@@ -485,7 +485,7 @@ fun UploadScreen(
                             shape = RoundedCornerShape(14.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = palette.dark,
-                                selectedLabelColor = palette.cream
+                                selectedLabelColor = palette.contrastOn(palette.dark)
                             )
                         )
                     }
@@ -558,7 +558,7 @@ fun UploadScreen(
                                         Button(
                                             onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
                                             enabled = !isIntakeBusy,
-                                            colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                            colors = palette.primaryButtonColors(),
                                             shape = RoundedCornerShape(14.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                             modifier = Modifier
@@ -574,17 +574,23 @@ fun UploadScreen(
                                         OutlinedButton(
                                             onClick = { folderPickerLauncher.launch(null) },
                                             enabled = !isIntakeBusy,
+                                            colors = palette.outlinedActionColors(),
                                             shape = RoundedCornerShape(14.dp),
-                                            border = BorderStroke(1.2.dp, palette.rose),
+                                            border = palette.outlinedActionBorder(palette.rose, enabled = !isIntakeBusy, width = 1.2.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
                                                 .testTag("pick_folder_btn")
                                         ) {
-                                            Icon(Icons.Default.CreateNewFolder, null, tint = palette.rose, modifier = Modifier.size(16.dp))
+                                            Icon(
+                                                Icons.Default.CreateNewFolder,
+                                                null,
+                                                tint = if (!isIntakeBusy) palette.readableInk(palette.rose) else LocalContentColor.current,
+                                                modifier = Modifier.size(16.dp)
+                                            )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Pilih Folder", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.dark, maxLines = 1)
+                                            Text("Pilih Folder", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                         }
                                     }
 
@@ -655,7 +661,7 @@ fun UploadScreen(
                                             sourceModeName = SourceMode.SAMPLE.name
                                         )
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                    colors = palette.primaryButtonColors(),
                                     shape = RoundedCornerShape(20.dp),
                                     modifier = Modifier.testTag("load_sample_project_btn")
                                 ) {
@@ -707,7 +713,7 @@ fun UploadScreen(
                                             pasteContent = ""
                                         }
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                    colors = palette.primaryButtonColors(),
                                     shape = RoundedCornerShape(20.dp),
                                     modifier = Modifier.testTag("add_pasted_file_btn")
                                 ) {
@@ -764,7 +770,7 @@ fun UploadScreen(
                                         }
                                     },
                                     enabled = !isIntakeBusy && linkUrl.isNotBlank(),
-                                    colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                    colors = palette.primaryButtonColors(),
                                     shape = RoundedCornerShape(20.dp),
                                     modifier = Modifier.testTag("fetch_link_btn")
                                 ) {
@@ -830,7 +836,7 @@ fun UploadScreen(
                                         toastController.showSuccess("$unchecked berkas sampah dilepas dari ceklis upload!")
                                     },
                                     enabled = selectedGarbageCount > 0,
-                                    colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                    colors = palette.primaryButtonColors(),
                                     shape = RoundedCornerShape(12.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier
@@ -917,9 +923,10 @@ fun UploadScreen(
                                         appViewModel.clearAllStagedEntries()
                                         toastController.showSuccess("Staging dibersihkan")
                                     },
+                                    colors = palette.textActionColors(MaterialTheme.colorScheme.error),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Text("Reset", fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
+                                    Text("Reset", fontSize = 10.sp)
                                 }
                             }
 
@@ -928,7 +935,7 @@ fun UploadScreen(
                             if (appConfig.enableWrapToFolderAction && rootLooseCount > 0) {
                                 Button(
                                     onClick = { showWrapFolderFallbackDialog = true },
-                                    colors = ButtonDefaults.buttonColors(containerColor = palette.rose, contentColor = palette.cream),
+                                    colors = palette.roseButtonColors(),
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -951,7 +958,7 @@ fun UploadScreen(
                                     }
                                     context.startActivity(intent)
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                colors = palette.primaryButtonColors(),
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -978,15 +985,17 @@ fun UploadScreen(
                                         }
                                         context.startActivity(intent)
                                     },
+                                    colors = palette.outlinedActionColors(),
+                                    border = palette.outlinedActionBorder(),
                                     shape = RoundedCornerShape(12.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("open_staging_tree_btn")
                                 ) {
-                                    Icon(Icons.Default.AccountTree, contentDescription = null, tint = palette.rose, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Default.AccountTree, contentDescription = null, tint = palette.readableInk(palette.rose), modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Kerangka Direktori", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.dark, maxLines = 1, softWrap = false)
+                                    Text("Kerangka Direktori", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -996,15 +1005,17 @@ fun UploadScreen(
                                         }
                                         context.startActivity(intent)
                                     },
+                                    colors = palette.outlinedActionColors(),
+                                    border = palette.outlinedActionBorder(),
                                     shape = RoundedCornerShape(12.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("open_staging_all_btn")
                                 ) {
-                                    Icon(Icons.Default.ViewList, contentDescription = null, tint = palette.rose, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Default.ViewList, contentDescription = null, tint = palette.readableInk(palette.rose), modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Semua Folder & Berkas", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.dark, maxLines = 1, softWrap = false)
+                                    Text("Semua Folder & Berkas", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                                 }
                             }
 
@@ -1137,18 +1148,18 @@ fun UploadScreen(
                                     else "Bagian baru ditambahkan!"
                                 )
                             },
+                            colors = palette.outlinedActionColors(),
                             shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, palette.rose),
+                            border = palette.outlinedActionBorder(palette.rose),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             modifier = Modifier.height(36.dp)
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, tint = palette.rose, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Default.Add, contentDescription = null, tint = palette.readableInk(palette.rose), modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = if (isSplitMode) "+ Tambah Bagian (${state.splitParts.size})" else "+ Tambah Bagian (Split Batch)",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = palette.dark,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -1160,7 +1171,7 @@ fun UploadScreen(
                                 appViewModel.autoSplitStagedFiles()
                                 toastController.showSuccess("Auto-Split Batch aktif (25 file / 5MB per batch)!")
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                            colors = palette.primaryButtonColors(),
                             shape = RoundedCornerShape(14.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             modifier = Modifier.height(36.dp).testTag("auto_split_batch_btn")
@@ -1180,7 +1191,7 @@ fun UploadScreen(
                                 onClick = { appViewModel.updateUploader { it.copy(repoMode = "new") } },
                                 label = { Text("Repositori Baru", fontSize = 12.sp) },
                                 shape = RoundedCornerShape(20.dp),
-                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.dark, selectedLabelColor = palette.cream),
+                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.dark, selectedLabelColor = palette.contrastOn(palette.dark)),
                                 modifier = Modifier.testTag("mode_new_repo")
                             )
                             FilterChip(
@@ -1188,7 +1199,7 @@ fun UploadScreen(
                                 onClick = { appViewModel.updateUploader { it.copy(repoMode = "existing") } },
                                 label = { Text("Repositori Yang Ada", fontSize = 12.sp) },
                                 shape = RoundedCornerShape(20.dp),
-                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.dark, selectedLabelColor = palette.cream),
+                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.dark, selectedLabelColor = palette.contrastOn(palette.dark)),
                                 modifier = Modifier.testTag("mode_existing_repo")
                             )
                         }
@@ -1235,14 +1246,14 @@ fun UploadScreen(
                                     onClick = { appViewModel.updateUploader { it.copy(isPrivate = true) } },
                                     label = { Text("Private", fontSize = 11.sp) },
                                     shape = RoundedCornerShape(16.dp),
-                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.dark, selectedLabelColor = palette.cream)
+                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.dark, selectedLabelColor = palette.contrastOn(palette.dark))
                                 )
                                 FilterChip(
                                     selected = !state.isPrivate,
                                     onClick = { appViewModel.updateUploader { it.copy(isPrivate = false) } },
                                     label = { Text("Public", fontSize = 11.sp) },
                                     shape = RoundedCornerShape(16.dp),
-                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.dark, selectedLabelColor = palette.cream)
+                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.dark, selectedLabelColor = palette.contrastOn(palette.dark))
                                 )
                             }
                         } else {
@@ -1344,10 +1355,12 @@ fun UploadScreen(
                                     appViewModel.updateUploader { it.copy(commitMessage = smartMsg) }
                                     toastController.showSuccess("Saran commit diterapkan!")
                                 },
+                                colors = palette.outlinedActionColors(),
+                                border = palette.outlinedActionBorder(),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Default.AutoAwesome, null, tint = palette.readableInk(palette.rose), modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Smart Commit", fontSize = 10.sp)
                             }
@@ -1372,10 +1385,12 @@ fun UploadScreen(
                                     }
                                     toastController.showSuccess("README.md dibuat!")
                                 },
+                                colors = palette.outlinedActionColors(),
+                                border = palette.outlinedActionBorder(),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Default.MenuBook, null, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Default.MenuBook, null, tint = palette.readableInk(palette.rose), modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Gen README", fontSize = 10.sp)
                             }
@@ -1500,7 +1515,7 @@ fun UploadScreen(
                             else showCommitConfirmDialog = true
                         },
                         enabled = if (isSplitMode) canStartSplit else canStartSingle,
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                        colors = palette.primaryButtonColors(),
                         shape = RoundedCornerShape(22.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1736,7 +1751,7 @@ fun UploadScreen(
             confirmButton = {
                 Button(
                     onClick = { appViewModel.updateUploader { it.copy(lastSuccessResult = null) } },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.dark),
+                    colors = palette.primaryButtonColors(),
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Text("Selesai")
@@ -1747,13 +1762,14 @@ fun UploadScreen(
                     onClick = {
                         appViewModel.updateUploader { it.copy(lastSuccessResult = null) }
                         onNavigate(Screen.RepoExplorer)
-                    }
+                    },
+                    colors = palette.textActionColors(palette.rose)
                 ) {
-                    Text("Lihat di File Manager", color = palette.rose)
+                    Text("Lihat di File Manager")
                 }
             },
             shape = RoundedCornerShape(20.dp),
-            containerColor = palette.cardBg
+            containerColor = palette.opaqueModalBg(0.97f)
         )
     }
 }
@@ -1823,13 +1839,13 @@ private fun SplitBatchPartCard(
                     selected = part.repoMode == "new",
                     onClick = { onUpdate { it.copy(repoMode = "new") } },
                     label = { Text("Repo Baru", fontSize = 11.sp) },
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.dark, selectedLabelColor = palette.cream)
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.dark, selectedLabelColor = palette.contrastOn(palette.dark))
                 )
                 FilterChip(
                     selected = part.repoMode == "existing",
                     onClick = { onUpdate { it.copy(repoMode = "existing") } },
                     label = { Text("Repo Yang Ada", fontSize = 11.sp) },
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.dark, selectedLabelColor = palette.cream)
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.dark, selectedLabelColor = palette.contrastOn(palette.dark))
                 )
             }
 
@@ -1912,10 +1928,21 @@ private fun SourceTabButton(
     testTag: String
 ) {
     val palette = LocalKruzenPalette.current
+    val containerColor = if (isSelected) palette.dark else palette.cream
+    val contentColor = if (isSelected) {
+        palette.contrastOn(palette.dark)
+    } else {
+        palette.readableInk(palette.dark, containerColor = palette.cream)
+    }
+    val iconColor = if (isSelected) {
+        palette.readableInk(palette.accent, containerColor = palette.dark)
+    } else {
+        palette.readableInk(palette.rose, containerColor = palette.cream)
+    }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        color = if (isSelected) palette.dark else palette.cream,
+        color = containerColor,
         border = if (isSelected) null else BorderStroke(1.dp, palette.border),
         modifier = Modifier.testTag(testTag)
     ) {
@@ -1926,7 +1953,7 @@ private fun SourceTabButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isSelected) palette.accent else palette.rose,
+                tint = iconColor,
                 modifier = Modifier.size(13.dp)
             )
             Spacer(modifier = Modifier.width(4.dp))
@@ -1934,7 +1961,7 @@ private fun SourceTabButton(
                 text = label,
                 fontSize = 11.sp,
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (isSelected) palette.cream else palette.dark
+                color = contentColor
             )
         }
     }
@@ -1953,7 +1980,7 @@ private fun OptionChip(label: String, onClick: () -> Unit) {
             text = label,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
-            color = palette.dark,
+            color = palette.contrastOn(palette.palePink),
             modifier = Modifier.padding(vertical = 7.dp, horizontal = 8.dp)
         )
     }

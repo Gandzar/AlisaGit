@@ -108,7 +108,7 @@ private fun <T> NexoraSegmented(
                 ) {
                     Text(
                         text = label,
-                        color = if (sel) Color.White else t.palette.text,
+                        color = if (sel) dev.bagja.alisagit.ui.theme.KruzenContrast.bestForeground(t.accent, backingSurface = t.palette.surface) else t.palette.text,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
                         maxLines = 1,
@@ -429,7 +429,7 @@ fun NexoraAppearanceScreen(
                     ) {
                         Text(
                             text = pack.name,
-                            color = if (active) Color.White else t.palette.text,
+                            color = if (active) dev.bagja.alisagit.ui.theme.KruzenContrast.bestForeground(pack.accent, backingSurface = t.palette.surface) else t.palette.text,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                         )

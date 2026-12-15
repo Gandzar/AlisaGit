@@ -211,7 +211,7 @@ fun RepoExplorerScreen(
                     FloatingActionButton(
                         onClick = { showCreateFolderDialog = true },
                         containerColor = palette.dark,
-                        contentColor = palette.cream,
+                        contentColor = palette.contrastOn(palette.dark),
                         modifier = Modifier.testTag("fab_create_folder")
                     ) {
                         Icon(Icons.Default.CreateNewFolder, contentDescription = "New Folder")
@@ -221,7 +221,7 @@ fun RepoExplorerScreen(
                         icon = { Icon(Icons.Default.NoteAdd, contentDescription = null) },
                         text = { Text("New File", maxLines = 1, softWrap = false) },
                         containerColor = palette.dark,
-                        contentColor = palette.cream,
+                        contentColor = palette.contrastOn(palette.dark),
                         modifier = Modifier.testTag("fab_create_file")
                     )
                 }
@@ -521,14 +521,14 @@ fun RepoExplorerScreen(
                                     runWorkflowTargetPath = null
                                     showRunWorkflowDialog = true
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                colors = palette.primaryButtonColors(),
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                 modifier = Modifier
                                     .height(34.dp)
                                     .testTag("explorer_run_workflow_btn")
                             ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = palette.accent, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = palette.readableInk(palette.accent, containerColor = palette.dark), modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Run Workflow", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
@@ -536,16 +536,17 @@ fun RepoExplorerScreen(
                             if (configState.enableBranchCompare) {
                                 OutlinedButton(
                                     onClick = { showBranchCompareDialog = true },
+                                    colors = palette.outlinedActionColors(),
                                     shape = RoundedCornerShape(10.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
+                                    border = palette.outlinedActionBorder(palette.border),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier
                                         .height(34.dp)
                                         .testTag("branch_compare_btn")
                                 ) {
-                                    Icon(Icons.Default.CompareArrows, contentDescription = null, tint = palette.rose, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Default.CompareArrows, contentDescription = null, tint = palette.readableInk(palette.rose), modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Compare", fontSize = 11.sp, color = palette.dark, maxLines = 1, softWrap = false)
+                                    Text("Compare", fontSize = 11.sp, maxLines = 1, softWrap = false)
                                 }
                             }
 
@@ -554,11 +555,12 @@ fun RepoExplorerScreen(
                                 OutlinedButton(
                                     onClick = { showVercelDeployDialog = true },
                                     shape = RoundedCornerShape(10.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, if (hasHook) palette.accent else palette.border),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = if (hasHook) palette.dark else palette.cardBg,
-                                        contentColor = if (hasHook) palette.cream else palette.dark
-                                    ),
+                                    border = palette.outlinedActionBorder(if (hasHook) palette.accent else palette.border),
+                                    colors = if (hasHook) {
+                                        palette.filledButtonColors(containerColor = palette.dark)
+                                    } else {
+                                        palette.outlinedActionColors(containerColor = palette.cardBg)
+                                    },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier
                                         .height(34.dp)
@@ -567,7 +569,7 @@ fun RepoExplorerScreen(
                                     Icon(
                                         Icons.Default.RocketLaunch,
                                         contentDescription = null,
-                                        tint = if (hasHook) palette.accent else palette.rose,
+                                        tint = if (hasHook) palette.readableInk(palette.accent, containerColor = palette.dark) else palette.readableInk(palette.rose, containerColor = palette.cardBg),
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -733,7 +735,7 @@ fun RepoExplorerScreen(
                             )
                             Button(
                                 onClick = { showBatchDeleteConfirm = true },
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                colors = palette.errorButtonColors(),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 shape = RoundedCornerShape(8.dp)
                             ) {
@@ -792,8 +794,8 @@ fun RepoExplorerScreen(
                             },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = palette.rose,
-                                selectedLabelColor = palette.cream,
-                                selectedLeadingIconColor = palette.cream
+                                selectedLabelColor = palette.contrastOn(palette.rose),
+                                selectedLeadingIconColor = palette.contrastOn(palette.rose)
                             ),
                             shape = RoundedCornerShape(tokens.smallCornerRadius),
                             modifier = Modifier.testTag("explorer_recursive_toggle_chip")
@@ -815,7 +817,7 @@ fun RepoExplorerScreen(
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = palette.dark,
-                                    selectedLabelColor = palette.cream
+                                    selectedLabelColor = palette.contrastOn(palette.dark)
                                 ),
                                 shape = RoundedCornerShape(tokens.smallCornerRadius),
                                 modifier = Modifier.testTag("explorer_sort_${mode.key}")
@@ -948,7 +950,7 @@ fun RepoExplorerScreen(
                                         runWorkflowTargetPath = item.path
                                         showRunWorkflowDialog = true
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                    colors = palette.primaryButtonColors(),
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     modifier = Modifier
@@ -956,7 +958,7 @@ fun RepoExplorerScreen(
                                         .padding(end = 4.dp)
                                         .testTag("explorer_inline_run_wf_${item.name}")
                                 ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = palette.accent, modifier = Modifier.size(13.dp))
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = palette.readableInk(palette.accent, containerColor = palette.dark), modifier = Modifier.size(13.dp))
                                     Spacer(modifier = Modifier.width(3.dp))
                                     Text("Run", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
@@ -1226,7 +1228,7 @@ fun RepoExplorerScreen(
                             }
                         },
                         enabled = !isComparing && baseBranch != headBranch,
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                        colors = palette.primaryButtonColors(),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -1311,7 +1313,7 @@ fun RepoExplorerScreen(
                                     }
                                 },
                                 enabled = !isMerging,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D), contentColor = Color.White),
+                                colors = palette.filledButtonColors(containerColor = Color(0xFF15803D)),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -1322,12 +1324,15 @@ fun RepoExplorerScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { if (!isMerging) showBranchCompareDialog = false }) {
-                    Text("Tutup", color = palette.rose)
+                TextButton(
+                    onClick = { if (!isMerging) showBranchCompareDialog = false },
+                    colors = palette.textActionColors(palette.rose)
+                ) {
+                    Text("Tutup")
                 }
             },
             shape = RoundedCornerShape(20.dp),
-            containerColor = palette.cardBg
+            containerColor = palette.opaqueModalBg(0.97f)
         )
     }
 
@@ -1367,7 +1372,7 @@ fun RepoExplorerScreen(
                                 }
                             },
                             enabled = !isSearching && searchQuery.isNotBlank(),
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                            colors = palette.primaryButtonColors(),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Text(if (isSearching) "..." else "Cari", fontSize = 11.sp, maxLines = 1, softWrap = false)
@@ -1421,12 +1426,15 @@ fun RepoExplorerScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showGlobalSearchDialog = false }) {
-                    Text("Tutup", color = palette.rose)
+                TextButton(
+                    onClick = { showGlobalSearchDialog = false },
+                    colors = palette.textActionColors(palette.rose)
+                ) {
+                    Text("Tutup")
                 }
             },
             shape = RoundedCornerShape(20.dp),
-            containerColor = palette.cardBg
+            containerColor = palette.opaqueModalBg(0.97f)
         )
     }
 
@@ -1483,18 +1491,21 @@ fun RepoExplorerScreen(
                         }
                     },
                     enabled = !isDeploying && hookInput.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream)
+                    colors = palette.primaryButtonColors()
                 ) {
                     Text(if (isDeploying) "Memicu..." else "Simpan & Deploy ⚡")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { if (!isDeploying) showVercelDeployDialog = false }) {
-                    Text("Batal", color = palette.rose)
+                TextButton(
+                    onClick = { if (!isDeploying) showVercelDeployDialog = false },
+                    colors = palette.textActionColors(palette.rose)
+                ) {
+                    Text("Batal")
                 }
             },
             shape = RoundedCornerShape(20.dp),
-            containerColor = palette.cardBg
+            containerColor = palette.opaqueModalBg(0.97f)
         )
     }
 
@@ -1566,16 +1577,23 @@ fun RepoExplorerScreen(
                             }
                         }
                     },
-                    enabled = newFileName.isNotBlank()
+                    enabled = newFileName.isNotBlank(),
+                    colors = palette.primaryButtonColors()
                 ) {
                     Text("Buat File")
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showCreateFileDialog = false }) {
+                OutlinedButton(
+                    onClick = { showCreateFileDialog = false },
+                    colors = palette.outlinedActionColors(),
+                    border = palette.outlinedActionBorder()
+                ) {
                     Text("Batal")
                 }
-            }
+            },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = palette.opaqueModalBg(0.97f)
         )
     }
 
@@ -1626,16 +1644,23 @@ fun RepoExplorerScreen(
                             }
                         }
                     },
-                    enabled = newFolderName.isNotBlank()
+                    enabled = newFolderName.isNotBlank(),
+                    colors = palette.primaryButtonColors()
                 ) {
                     Text("Buat Folder")
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showCreateFolderDialog = false }) {
+                OutlinedButton(
+                    onClick = { showCreateFolderDialog = false },
+                    colors = palette.outlinedActionColors(),
+                    border = palette.outlinedActionBorder()
+                ) {
                     Text("Batal")
                 }
-            }
+            },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = palette.opaqueModalBg(0.97f)
         )
     }
 
@@ -1769,16 +1794,23 @@ fun RepoExplorerScreen(
                             }
                         }
                     },
-                    enabled = renameNewName.isNotBlank() && renameNewName.trim() != target.name
+                    enabled = renameNewName.isNotBlank() && renameNewName.trim() != target.name,
+                    colors = palette.primaryButtonColors()
                 ) {
                     Text("Rename")
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { itemToRename = null }) {
+                OutlinedButton(
+                    onClick = { itemToRename = null },
+                    colors = palette.outlinedActionColors(),
+                    border = palette.outlinedActionBorder()
+                ) {
                     Text("Batal")
                 }
-            }
+            },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = palette.opaqueModalBg(0.97f)
         )
     }
 

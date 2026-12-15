@@ -20,8 +20,7 @@ import dev.bagja.alisagit.data.model.DuplicateRepoOptions
 import dev.bagja.alisagit.data.model.GitHubRepo
 import dev.bagja.alisagit.data.model.RepoUpstreamEntity
 import dev.bagja.alisagit.data.model.UpstreamDiffResult
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.viewmodel.AppStateViewModel
 import kotlinx.coroutines.launch
 
@@ -105,10 +104,16 @@ fun DuplicateRepoDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val modeChipColors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = palette.dark,
+                        selectedLabelColor = palette.contrastOn(palette.dark),
+                        labelColor = palette.readableInk(palette.dark)
+                    )
                     FilterChip(
                         selected = sourceMode == "OWN",
                         onClick = { if (!isDuplicating) sourceMode = "OWN" },
                         enabled = !isDuplicating,
+                        colors = modeChipColors,
                         label = { Text("Repo Saya", fontSize = 11.sp) },
                         modifier = Modifier.weight(1f)
                     )
@@ -116,6 +121,7 @@ fun DuplicateRepoDialog(
                         selected = sourceMode == "PUBLIC",
                         onClick = { if (!isDuplicating) sourceMode = "PUBLIC" },
                         enabled = !isDuplicating,
+                        colors = modeChipColors,
                         label = { Text("Public (owner/repo)", fontSize = 11.sp) },
                         modifier = Modifier.weight(1f)
                     )
@@ -215,6 +221,7 @@ fun DuplicateRepoDialog(
                     listOf("-copy", "-v2", "-backup").forEach { suffix ->
                         AssistChip(
                             onClick = { if (!isDuplicating) autoSuggestCopyName(baseSrc, suffix) },
+                            colors = AssistChipDefaults.assistChipColors(labelColor = palette.readableInk(palette.dark)),
                             label = { Text(suffix, fontSize = 10.sp) }
                         )
                     }
@@ -322,19 +329,24 @@ fun DuplicateRepoDialog(
                     }
                 },
                 enabled = !isDuplicating && newRepoName.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                colors = palette.primaryButtonColors(),
                 modifier = Modifier.testTag("confirm_duplicate_repo_btn")
             ) {
                 Text(if (isDuplicating) "Menyalin ($dupPercent%)..." else "Gandakan Sekarang")
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = { if (!isDuplicating) onDismiss() }, enabled = !isDuplicating) {
+            OutlinedButton(
+                onClick = { if (!isDuplicating) onDismiss() },
+                enabled = !isDuplicating,
+                colors = palette.outlinedActionColors(),
+                border = palette.outlinedActionBorder(enabled = !isDuplicating)
+            ) {
                 Text("Batal")
             }
         },
         shape = RoundedCornerShape(tokens.cardCornerRadius),
-        containerColor = palette.cardBg
+        containerColor = palette.opaqueModalBg(0.97f)
     )
 }
 
@@ -462,6 +474,8 @@ fun UpstreamSyncDialog(
                         }
                     },
                     enabled = !isChecking && !isSyncing && upstreamInput.isNotBlank(),
+                    colors = palette.outlinedActionColors(),
+                    border = palette.outlinedActionBorder(enabled = !isChecking && !isSyncing && upstreamInput.isNotBlank()),
                     shape = RoundedCornerShape(tokens.smallCornerRadius),
                     modifier = Modifier.fillMaxWidth().testTag("check_upstream_diff_btn")
                 ) {
@@ -557,18 +571,23 @@ fun UpstreamSyncDialog(
                     }
                 },
                 enabled = !isSyncing && upstreamInput.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                colors = palette.primaryButtonColors(),
                 modifier = Modifier.testTag("confirm_upstream_sync_btn")
             ) {
                 Text(if (isSyncing) "Sinkronkan ($syncPercent%)..." else "Sinkronkan Sekarang")
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = { if (!isSyncing) onDismiss() }, enabled = !isSyncing) {
+            OutlinedButton(
+                onClick = { if (!isSyncing) onDismiss() },
+                enabled = !isSyncing,
+                colors = palette.outlinedActionColors(),
+                border = palette.outlinedActionBorder(enabled = !isSyncing)
+            ) {
                 Text("Tutup")
             }
         },
         shape = RoundedCornerShape(tokens.cardCornerRadius),
-        containerColor = palette.cardBg
+        containerColor = palette.opaqueModalBg(0.97f)
     )
 }

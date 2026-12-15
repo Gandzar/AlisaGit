@@ -20,8 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.util.StagingOperationsHelper
 import dev.bagja.alisagit.util.ZipExtractor
 import dev.bagja.alisagit.viewmodel.PendingZipIntakeItem
@@ -42,11 +41,13 @@ fun ZipChoiceConfirmationDialog(
     var applyToAll by remember(pendingItem.id) { mutableStateOf(totalInQueue > 1) }
 
     Dialog(onDismissRequest = { onCancel(false) }) {
+        ModalToastOverlay()
         Surface(
             shape = RoundedCornerShape(tokens.cardCornerRadius),
-            color = palette.cardBg,
-            border = BorderStroke(1.dp, palette.border),
-            tonalElevation = 6.dp,
+            color = palette.opaqueModalBg(0.97f),
+            border = BorderStroke(1.dp, palette.modalBorderColor()),
+            tonalElevation = 8.dp,
+            shadowElevation = 12.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("zip_choice_confirmation_dialog")
@@ -120,6 +121,7 @@ fun ZipChoiceConfirmationDialog(
                 }
 
                 // 2 Choice Cards
+                val extractFg = palette.contrastOn(palette.rose)
                 Surface(
                     onClick = { onChooseExtract(applyToAll, smartGitignore) },
                     shape = RoundedCornerShape(16.dp),
@@ -134,24 +136,25 @@ fun ZipChoiceConfirmationDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(Icons.Default.Unarchive, contentDescription = null, tint = palette.cream, modifier = Modifier.size(24.dp))
+                        Icon(Icons.Default.Unarchive, contentDescription = null, tint = extractFg, modifier = Modifier.size(24.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Ekstrak Dulu Baru Upload",
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = palette.cream
+                                color = extractFg
                             )
                             Text(
                                 text = "Bongkar isi .zip menjadi struktur folder/file di antrean.",
                                 fontSize = 11.sp,
-                                color = palette.cream.copy(alpha = 0.85f)
+                                color = extractFg.copy(alpha = 0.85f)
                             )
                         }
-                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = palette.cream)
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = extractFg)
                     }
                 }
 
+                val rawFg = palette.readableInk(palette.dark, containerColor = palette.palePink)
                 Surface(
                     onClick = { onChooseRawZip(applyToAll) },
                     shape = RoundedCornerShape(16.dp),
@@ -167,21 +170,21 @@ fun ZipChoiceConfirmationDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(Icons.Default.Inventory2, contentDescription = null, tint = palette.dark, modifier = Modifier.size(24.dp))
+                        Icon(Icons.Default.Inventory2, contentDescription = null, tint = rawFg, modifier = Modifier.size(24.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Upload ZIP Utuh",
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = palette.dark
+                                color = rawFg
                             )
                             Text(
                                 text = "Masukkan sebagai 1 file .zip utuh tanpa diekstrak.",
                                 fontSize = 11.sp,
-                                color = palette.textMuted
+                                color = palette.readableInk(palette.textMuted, containerColor = palette.palePink)
                             )
                         }
-                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = palette.dark)
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = rawFg)
                     }
                 }
 
@@ -238,11 +241,17 @@ fun ZipChoiceConfirmationDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     if (totalInQueue > 1) {
-                        TextButton(onClick = { onCancel(true) }) {
-                            Text("Batalkan Semua", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                        TextButton(
+                            onClick = { onCancel(true) },
+                            colors = palette.textActionColors(MaterialTheme.colorScheme.error)
+                        ) {
+                            Text("Batalkan Semua", fontSize = 12.sp)
                         }
                     }
-                    TextButton(onClick = { onCancel(false) }) {
+                    TextButton(
+                        onClick = { onCancel(false) },
+                        colors = palette.textActionColors(palette.dark)
+                    ) {
                         Text("Batal", fontSize = 12.sp)
                     }
                 }
@@ -298,6 +307,11 @@ fun WrapToFolderDialog(
                         FilterChip(
                             selected = sanitized == suggestion,
                             onClick = { folderName = suggestion },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = palette.rose,
+                                selectedLabelColor = palette.contrastOn(palette.rose),
+                                labelColor = palette.readableInk(palette.dark)
+                            ),
                             label = { Text(suggestion, fontSize = 11.sp) }
                         )
                     }
@@ -323,16 +337,17 @@ fun WrapToFolderDialog(
             Button(
                 onClick = { onConfirmWrap(sanitized) },
                 enabled = isValid,
-                colors = ButtonDefaults.buttonColors(containerColor = palette.rose, contentColor = palette.cream),
+                colors = palette.roseButtonColors(),
                 modifier = Modifier.testTag("confirm_wrap_folder_btn")
             ) {
                 Text("Bungkus ($rootLooseCount File)")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
+            TextButton(onClick = onDismiss, colors = palette.textActionColors(palette.dark)) { Text("Batal") }
         },
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(20.dp),
+        containerColor = palette.opaqueModalBg(0.97f)
     )
 }
 
@@ -344,6 +359,7 @@ fun RenameStagedItemDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalKruzenPalette.current
     var newName by remember(initialName) { mutableStateOf(initialName) }
     val valid = newName.trim().trim('/').isNotBlank()
     AlertDialog(
@@ -365,15 +381,17 @@ fun RenameStagedItemDialog(
             Button(
                 onClick = { onConfirm(newName.trim()) },
                 enabled = valid,
+                colors = palette.primaryButtonColors(),
                 modifier = Modifier.testTag("confirm_rename_staged_btn")
             ) {
                 Text("Simpan")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
+            TextButton(onClick = onDismiss, colors = palette.textActionColors(palette.dark)) { Text("Batal") }
         },
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(20.dp),
+        containerColor = palette.opaqueModalBg(0.97f)
     )
 }
 
@@ -387,6 +405,7 @@ fun CopyMoveStagedItemDialog(
     onConfirm: (destFolder: String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalKruzenPalette.current
     var destFolder by remember(initialDestFolder) { mutableStateOf(initialDestFolder) }
     val actionWord = if (isCopy) "Salin" else "Pindahkan"
     val targetWord = if (isFolder) "Folder" else "Berkas"
@@ -414,15 +433,22 @@ fun CopyMoveStagedItemDialog(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        val folderChipColors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = palette.rose,
+                            selectedLabelColor = palette.contrastOn(palette.rose),
+                            labelColor = palette.readableInk(palette.dark)
+                        )
                         FilterChip(
                             selected = destFolder.trim().isEmpty(),
                             onClick = { destFolder = "" },
+                            colors = folderChipColors,
                             label = { Text("(root)", fontSize = 10.5.sp) }
                         )
                         existingFolders.take(8).forEach { folder ->
                             FilterChip(
                                 selected = destFolder.trim().trim('/') == folder,
                                 onClick = { destFolder = folder },
+                                colors = folderChipColors,
                                 label = { Text(folder, fontSize = 10.5.sp) }
                             )
                         }
@@ -433,15 +459,17 @@ fun CopyMoveStagedItemDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(destFolder.trim().trim('/')) },
+                colors = palette.primaryButtonColors(),
                 modifier = Modifier.testTag("confirm_copy_move_btn")
             ) {
                 Text(actionWord)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
+            TextButton(onClick = onDismiss, colors = palette.textActionColors(palette.dark)) { Text("Batal") }
         },
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(20.dp),
+        containerColor = palette.opaqueModalBg(0.97f)
     )
 }
 
@@ -451,6 +479,7 @@ fun NewStagedFolderDialog(
     onConfirm: (cleanFolderPath: String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalKruzenPalette.current
     var folderName by remember(initialPath) {
         mutableStateOf(if (initialPath.isNotBlank()) "$initialPath/" else "")
     }
@@ -474,15 +503,17 @@ fun NewStagedFolderDialog(
             Button(
                 onClick = { if (clean.isNotBlank()) onConfirm(clean) },
                 enabled = clean.isNotBlank(),
+                colors = palette.primaryButtonColors(),
                 modifier = Modifier.testTag("confirm_new_staged_folder_btn")
             ) {
                 Text("Buat")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
+            TextButton(onClick = onDismiss, colors = palette.textActionColors(palette.dark)) { Text("Batal") }
         },
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(20.dp),
+        containerColor = palette.opaqueModalBg(0.97f)
     )
 }
 
@@ -492,6 +523,7 @@ fun NewStagedFileDialog(
     onConfirmCreateAndEdit: (cleanPath: String, content: String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalKruzenPalette.current
     var filePath by remember(initialPath) {
         mutableStateOf(if (initialPath.isNotBlank()) "$initialPath/new_file.txt" else "new_file.txt")
     }
@@ -528,15 +560,17 @@ fun NewStagedFileDialog(
             Button(
                 onClick = { if (clean.isNotBlank()) onConfirmCreateAndEdit(clean, fileContent) },
                 enabled = clean.isNotBlank(),
+                colors = palette.primaryButtonColors(),
                 modifier = Modifier.testTag("confirm_new_staged_file_btn")
             ) {
                 Text("Buat & Buka Editor")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
+            TextButton(onClick = onDismiss, colors = palette.textActionColors(palette.dark)) { Text("Batal") }
         },
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(20.dp),
+        containerColor = palette.opaqueModalBg(0.97f)
     )
 }
 
@@ -547,6 +581,7 @@ fun DeleteStagedFolderConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalKruzenPalette.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Hapus Folder dari Staging?", fontWeight = FontWeight.Bold) },
@@ -556,17 +591,15 @@ fun DeleteStagedFolderConfirmDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = Color.White
-                )
+                colors = palette.errorButtonColors()
             ) {
                 Text("Hapus")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
+            TextButton(onClick = onDismiss, colors = palette.textActionColors(palette.dark)) { Text("Batal") }
         },
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(20.dp),
+        containerColor = palette.opaqueModalBg(0.97f)
     )
 }

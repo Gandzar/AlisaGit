@@ -120,10 +120,7 @@ fun HomeScreen(
             ) {
                 Button(
                     onClick = { onNavigate(Screen.Upload) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.dark,
-                        contentColor = palette.cream
-                    ),
+                    colors = palette.primaryButtonColors(),
                     shape = RoundedCornerShape(24.dp),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                     modifier = Modifier
@@ -151,10 +148,10 @@ fun HomeScreen(
 
                 OutlinedButton(
                     onClick = { onNavigate(Screen.RepoExplorer) },
-                    border = BorderStroke(1.dp, palette.border),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = palette.palePink,
-                        contentColor = palette.dark
+                    border = palette.outlinedActionBorder(palette.border),
+                    colors = palette.outlinedActionColors(
+                        desiredContentColor = palette.dark,
+                        containerColor = palette.palePink
                     ),
                     shape = RoundedCornerShape(24.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),

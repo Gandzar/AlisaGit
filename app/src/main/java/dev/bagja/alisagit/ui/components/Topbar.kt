@@ -253,7 +253,7 @@ fun AlisaGitBottomNavBar(
                     BadgedBox(
                         badge = {
                             if (stagedCount > 0) {
-                                Badge(containerColor = palette.rose, contentColor = palette.cream) {
+                                Badge(containerColor = palette.rose, contentColor = palette.contrastOn(palette.rose)) {
                                     Text(if (stagedCount > 99) "99+" else "$stagedCount", fontSize = 9.sp)
                                 }
                             }
@@ -436,11 +436,12 @@ fun VerticalActionMenuSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = palette.cardBg,
+        containerColor = palette.opaqueModalBg(0.97f),
         contentColor = palette.dark,
         scrimColor = Color.Black.copy(alpha = 0.6f),
         dragHandle = { BottomSheetDefaults.DragHandle(color = palette.textMuted.copy(alpha = 0.45f)) }
     ) {
+        ModalToastOverlay()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -559,7 +560,7 @@ fun VerticalActionMenuSheet(
                             Icon(
                                 imageVector = item.icon,
                                 contentDescription = null,
-                                tint = if (isSelected) palette.cream else palette.rose,
+                                tint = if (isSelected) palette.contrastOn(palette.rose) else palette.readableInk(palette.rose, containerColor = palette.palePink),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -583,7 +584,7 @@ fun VerticalActionMenuSheet(
                         }
 
                         if (!item.badgeText.isNullOrBlank()) {
-                            Badge(containerColor = palette.rose, contentColor = palette.cream) {
+                            Badge(containerColor = palette.rose, contentColor = palette.contrastOn(palette.rose)) {
                                 Text(item.badgeText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                         }
@@ -611,19 +612,19 @@ fun VerticalActionMenuSheet(
                         onNavigate(Screen.Login)
                     },
                     shape = RoundedCornerShape(tokens.smallCornerRadius),
-                    border = BorderStroke(1.dp, palette.border),
+                    colors = palette.outlinedActionColors(),
+                    border = palette.outlinedActionBorder(),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .testTag("menu_switch_account_btn")
                 ) {
-                    Icon(Icons.Default.ManageAccounts, contentDescription = null, tint = palette.dark, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.ManageAccounts, contentDescription = null, tint = LocalContentColor.current, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (currentUser != null) "Kelola Akun" else "Login GitHub",
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.dark
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
 
@@ -631,7 +632,8 @@ fun VerticalActionMenuSheet(
                     OutlinedButton(
                         onClick = { showLogoutConfirm = true },
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
-                        border = BorderStroke(1.dp, palette.error.copy(alpha = 0.5f)),
+                        colors = palette.outlinedActionColors(desiredContentColor = palette.error),
+                        border = palette.outlinedActionBorder(desiredColor = palette.error.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("menu_logout_btn")
@@ -639,11 +641,11 @@ fun VerticalActionMenuSheet(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Logout,
                             contentDescription = "Logout",
-                            tint = palette.error,
+                            tint = LocalContentColor.current,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
-                        Text("Logout", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.error)
+                        Text("Logout", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -696,11 +698,13 @@ fun ThemeQuickSwitcherDialog(
     val tokens = LocalKruzenUiTokens.current
 
     Dialog(onDismissRequest = onDismiss) {
+        ModalToastOverlay()
         Surface(
             shape = RoundedCornerShape(tokens.cardCornerRadius),
-            color = palette.cardBg,
-            border = BorderStroke(1.dp, palette.border),
-            tonalElevation = 4.dp,
+            color = palette.opaqueModalBg(0.97f),
+            border = BorderStroke(1.dp, palette.modalBorderColor()),
+            tonalElevation = 8.dp,
+            shadowElevation = 12.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -763,7 +767,7 @@ fun ThemeQuickSwitcherDialog(
                                         text = label,
                                         fontSize = 11.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) palette.cream else palette.dark,
+                                        color = if (selected) palette.contrastOn(palette.rose) else palette.readableInk(palette.dark, containerColor = palette.palePink),
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                                         maxLines = 1
                                     )
@@ -818,7 +822,7 @@ fun ThemeQuickSwitcherDialog(
                                             text = pack.name,
                                             fontSize = 11.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected) palette.cream else palette.dark,
+                                            color = if (selected) palette.contrastOn(palette.rose) else palette.readableInk(palette.dark, containerColor = palette.palePink),
                                             maxLines = 1
                                         )
                                     }
@@ -857,7 +861,7 @@ fun ThemeQuickSwitcherDialog(
                                     text = label,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) Color.White else palette.dark
+                                    color = if (selected) palette.contrastOn(palette.accent) else palette.readableInk(palette.dark, containerColor = palette.palePink)
                                 )
                             }
                         }
@@ -867,7 +871,7 @@ fun ThemeQuickSwitcherDialog(
                 Button(
                     onClick = onOpenStudioPreview,
                     shape = RoundedCornerShape(tokens.smallCornerRadius),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = Color.White),
+                    colors = palette.accentButtonColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("open_nexora_studio_btn")
@@ -918,7 +922,7 @@ fun ThemeQuickSwitcherDialog(
                                     text = label,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) palette.cream else palette.dark
+                                    color = if (selected) palette.contrastOn(palette.rose) else palette.readableInk(palette.dark, containerColor = palette.palePink)
                                 )
                             }
                         }
@@ -944,7 +948,7 @@ fun ThemeQuickSwitcherDialog(
                                     text = label,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) palette.cream else palette.dark
+                                    color = if (selected) palette.contrastOn(palette.rose) else palette.readableInk(palette.dark, containerColor = palette.palePink)
                                 )
                             }
                         }
@@ -959,14 +963,15 @@ fun ThemeQuickSwitcherDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(
-                        onClick = { onUpdate(ThemeSettingsEntity()) }
+                        onClick = { onUpdate(ThemeSettingsEntity()) },
+                        colors = palette.textActionColors(palette.error)
                     ) {
-                        Text("Reset Default", fontSize = 11.sp, color = palette.error)
+                        Text("Reset Default", fontSize = 11.sp)
                     }
                     Button(
                         onClick = onOpenFullSettings,
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.rose, contentColor = palette.cream)
+                        colors = palette.roseButtonColors()
                     ) {
                         Text("Pengaturan Tema", fontSize = 11.sp)
                     }

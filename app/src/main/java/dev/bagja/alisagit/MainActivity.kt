@@ -21,14 +21,23 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import dev.bagja.alisagit.ui.components.AlisaGitBottomNavBar
 import dev.bagja.alisagit.ui.components.AlisaGitTopAppBar
+import dev.bagja.alisagit.ui.components.LocalToastActionHandler
+import dev.bagja.alisagit.ui.components.LocalToastConfig
 import dev.bagja.alisagit.ui.components.LocalToastController
+import dev.bagja.alisagit.ui.components.ToastActionButton
 import dev.bagja.alisagit.ui.components.ToastController
 import dev.bagja.alisagit.ui.components.ToastHost
+import dev.bagja.alisagit.ui.components.ToastMessage
 import dev.bagja.alisagit.ui.components.VerticalActionMenuSheet
+import dev.bagja.alisagit.ui.components.executeDefaultToastAction
 import dev.bagja.alisagit.ui.navigation.Screen
 import dev.bagja.alisagit.ui.screens.*
 import dev.bagja.alisagit.ui.screens.settings.*
@@ -84,8 +93,14 @@ class MainActivity : ComponentActivity() {
                 var aboutReturnScreen by remember { mutableStateOf<Screen>(Screen.Dashboard) }
                 var showMenuSheet by remember { mutableStateOf(false) }
 
+                val latestHttpError by repository.dbHelper.latestHttpError.collectAsState()
+                var lastNotifiedError by remember { mutableStateOf(latestHttpError) }
+                val context = LocalContext.current
+                val lifecycleOwner = LocalLifecycleOwner.current
+
                 val isFullScreenSettingsSubPage = currentScreen in setOf(
                     Screen.SettingsCredentials,
+                    Screen.SettingsNotifications,
                     Screen.SettingsAppearance,
                     Screen.SettingsNetworkLogs,
                     Screen.SettingsDatabase,
@@ -162,13 +177,51 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                DisposableEffect(lifecycleOwner, toastController) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_START -> toastController.isAppInBackground = false
+                            Lifecycle.Event.ON_STOP -> toastController.isAppInBackground = true
+                            else -> {}
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+
+                LaunchedEffect(latestHttpError) {
+                    val err = latestHttpError
+                    if (err != null && err !== lastNotifiedError) {
+                        lastNotifiedError = err
+                        if (appConfig.enableLogErrorAdvisor &&
+                            appConfig.enableFloatingToastEngine &&
+                            appConfig.enableHttpErrorFloatingToast
+                        ) {
+                            toastController.notifyFromHttpError(err)
+                        }
+                    }
+                }
+
+                val toastActionHandler: (ToastMessage, ToastActionButton) -> Unit = remember(context, toastController) {
+                    { toast, action ->
+                        executeDefaultToastAction(context, toast, action, toastController) { route ->
+                            showMenuSheet = false
+                            currentScreen = routeToScreen(route) ?: Screen.Dashboard
+                        }
+                    }
+                }
+
                 if (currentScreen != Screen.Dashboard && !isFullScreenSettingsSubPage) {
                     BackHandler {
                         currentScreen = Screen.Dashboard
                     }
                 }
 
-                CompositionLocalProvider(LocalToastController provides toastController) {
+                CompositionLocalProvider(
+                    LocalToastController provides toastController,
+                    LocalToastConfig provides appConfig,
+                    LocalToastActionHandler provides toastActionHandler
+                ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         KruzenGlassBackdrop()
 
@@ -283,6 +336,13 @@ class MainActivity : ComponentActivity() {
                                         repository = repository,
                                         onBack = { currentScreen = Screen.SettingsHub },
                                         appViewModel = appViewModel,
+                                        modifier = Modifier
+                                            .padding(innerPadding)
+                                            .navigationBarsPadding()
+                                    )
+                                    Screen.SettingsNotifications -> SettingsNotificationsScreen(
+                                        repository = repository,
+                                        onBack = { currentScreen = Screen.SettingsHub },
                                         modifier = Modifier
                                             .padding(innerPadding)
                                             .navigationBarsPadding()
@@ -404,9 +464,10 @@ class MainActivity : ComponentActivity() {
 
                         ToastHost(
                             controller = toastController,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = if (isFullScreenSettingsSubPage) 72.dp else 90.dp)
+                            configState = appConfig,
+                            topPadding = if (isFullScreenSettingsSubPage) 10.dp else 64.dp,
+                            bottomBarClearance = if (isFullScreenSettingsSubPage) 16.dp else 82.dp,
+                            onActionTriggered = toastActionHandler
                         )
                     }
                 }

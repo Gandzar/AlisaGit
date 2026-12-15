@@ -81,7 +81,7 @@ fun NexoraTheme(
 
     val palette = Palette(bg, surface, variant, text, muted, m1, m2, m3)
     val container = lerp(accent, surface, if (dark) 0.78f else 0.86f)
-    val onPrimary = if (dark) Color(0xFF101018) else Color.White
+    val onPrimary = dev.bagja.alisagit.ui.theme.KruzenContrast.bestForeground(accent, backingSurface = bg)
 
     val scheme = if (dark) {
         darkColorScheme(

@@ -41,11 +41,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import dev.bagja.alisagit.data.model.FileEntry
 import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.util.ExplorerSortMode
+import dev.bagja.alisagit.util.NotificationHelper
 import dev.bagja.alisagit.util.RepoTreeUtils
 import dev.bagja.alisagit.util.StagingOperationsHelper
 import dev.bagja.alisagit.util.ZipExtractor
@@ -426,13 +430,48 @@ class StagingFilesActivity : ComponentActivity() {
             val totalAllBytes = entries.sumOf { it.size }
             val pathSegments = if (currentPath.isBlank()) emptyList() else currentPath.split('/').filter { it.isNotBlank() }
 
-            CompositionLocalProvider(LocalToastController provides toastController) {
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner, toastController) {
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_START -> toastController.isAppInBackground = false
+                        Lifecycle.Event.ON_STOP -> toastController.isAppInBackground = true
+                        else -> {}
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
+            val toastActionHandler: (ToastMessage, ToastActionButton) -> Unit = remember(context, toastController) {
+                { toast, action ->
+                    executeDefaultToastAction(context, toast, action, toastController) { route ->
+                        if (route == "upload") {
+                            finish()
+                        } else {
+                            val navIntent = Intent(context, MainActivity::class.java).apply {
+                                putExtra(NotificationHelper.EXTRA_NAVIGATE_TO, route)
+                                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            }
+                            startActivity(navIntent)
+                            finish()
+                        }
+                    }
+                }
+            }
+
+            CompositionLocalProvider(
+                LocalToastController provides toastController,
+                LocalToastConfig provides appConfig,
+                LocalToastActionHandler provides toastActionHandler
+            ) {
                 XIYUUploaderTheme(themeSettings = appConfig.themeSettings) {
                     val palette = LocalKruzenPalette.current
                     val tokens = LocalKruzenUiTokens.current
 
                     val barContainer = if (tokens.isGlass) palette.cardBg.copy(alpha = 0.90f) else palette.dark
-                    val barContent = if (tokens.isGlass) palette.dark else palette.cream
+                    val barContent = palette.contrastOn(barContainer)
+                    val barAccent = palette.readableInk(palette.accent, containerColor = barContainer)
 
                     Surface(
                         modifier = Modifier.fillMaxSize(),
@@ -472,7 +511,7 @@ class StagingFilesActivity : ComponentActivity() {
                                                             text = "ALISAGIT STAGING WORKSPACE",
                                                             fontSize = 10.sp,
                                                             fontWeight = FontWeight.Bold,
-                                                            color = palette.accent,
+                                                            color = barAccent,
                                                             letterSpacing = 1.1.sp
                                                         )
                                                         Text(
@@ -526,14 +565,14 @@ class StagingFilesActivity : ComponentActivity() {
                                                     ) {
                                                         TextButton(
                                                             onClick = { currentPath = "" },
+                                                            colors = palette.textActionColors(if (currentPath.isBlank()) barAccent else barContent),
                                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                                             modifier = Modifier.height(28.dp)
                                                         ) {
                                                             Text(
                                                                 "root",
                                                                 fontSize = 11.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                color = if (currentPath.isBlank()) palette.accent else barContent
+                                                                fontWeight = FontWeight.Bold
                                                             )
                                                         }
                                                         var accum = ""
@@ -543,14 +582,14 @@ class StagingFilesActivity : ComponentActivity() {
                                                             Text("/", fontSize = 11.sp, color = barContent.copy(alpha = 0.5f))
                                                             TextButton(
                                                                 onClick = { currentPath = target },
+                                                                colors = palette.textActionColors(if (currentPath == target) barAccent else barContent),
                                                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                                                 modifier = Modifier.height(28.dp)
                                                             ) {
                                                                 Text(
                                                                     seg,
                                                                     fontSize = 11.sp,
-                                                                    fontWeight = if (currentPath == target) FontWeight.Bold else FontWeight.Normal,
-                                                                    color = if (currentPath == target) palette.accent else barContent
+                                                                    fontWeight = if (currentPath == target) FontWeight.Bold else FontWeight.Normal
                                                                 )
                                                             }
                                                         }
@@ -569,7 +608,7 @@ class StagingFilesActivity : ComponentActivity() {
                                                             Icon(
                                                                 Icons.Default.FolderZip,
                                                                 contentDescription = "Ekspor Folder Ini sebagai ZIP",
-                                                                tint = palette.accent,
+                                                                tint = barAccent,
                                                                 modifier = Modifier.size(16.dp)
                                                             )
                                                         }
@@ -615,7 +654,7 @@ class StagingFilesActivity : ComponentActivity() {
                                                     toastController.showSuccess("Staging disinkronkan ke Uploader ($chosenCount file siap push)")
                                                     finish()
                                                 },
-                                                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = Color.White),
+                                                colors = palette.accentButtonColors(),
                                                 shape = RoundedCornerShape(16.dp),
                                                 modifier = Modifier.testTag("apply_and_return_btn")
                                             ) {
@@ -631,7 +670,7 @@ class StagingFilesActivity : ComponentActivity() {
                                         FloatingActionButton(
                                             onClick = { showFabMenu = true },
                                             containerColor = palette.accent,
-                                            contentColor = palette.dark,
+                                            contentColor = palette.contrastOn(palette.accent),
                                             modifier = Modifier.testTag("staging_fab_btn")
                                         ) {
                                             Icon(Icons.Default.Add, contentDescription = "Buat File atau Folder")
@@ -706,20 +745,21 @@ class StagingFilesActivity : ComponentActivity() {
                                                 label = { Text(modeLabel, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
                                                 colors = FilterChipDefaults.filterChipColors(
                                                     selectedContainerColor = palette.dark,
-                                                    selectedLabelColor = palette.cream,
-                                                    selectedLeadingIconColor = palette.accent
+                                                    selectedLabelColor = palette.contrastOn(palette.dark),
+                                                    selectedLeadingIconColor = palette.readableInk(palette.accent, containerColor = palette.dark)
                                                 ),
                                                 shape = RoundedCornerShape(12.dp),
                                                 modifier = Modifier.testTag("staging_mode_$modeKey")
                                             )
                                         }
                                         if (appConfig.enableWrapToFolderAction && rootLooseCount > 0) {
+                                            val chipInk = palette.readableInk(palette.rose)
                                             AssistChip(
                                                 onClick = { showWrapFolderDialog = true },
                                                 leadingIcon = {
-                                                    Icon(Icons.Default.DriveFolderUpload, contentDescription = null, tint = palette.rose, modifier = Modifier.size(15.dp))
+                                                    Icon(Icons.Default.DriveFolderUpload, contentDescription = null, tint = chipInk, modifier = Modifier.size(15.dp))
                                                 },
-                                                label = { Text("Bungkus Root ($rootLooseCount)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = palette.rose) },
+                                                label = { Text("Bungkus Root ($rootLooseCount)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = chipInk) },
                                                 shape = RoundedCornerShape(12.dp),
                                                 modifier = Modifier.testTag("staging_wrap_root_chip")
                                             )
@@ -753,18 +793,20 @@ class StagingFilesActivity : ComponentActivity() {
                                                 appViewModel.setAllStagedSelected(true)
                                                 toastController.showSuccess("Semua ${entries.size} file dipilih")
                                             },
+                                            colors = palette.textActionColors(palette.rose),
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                                         ) {
-                                            Text("Semua", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = palette.rose)
+                                            Text("Semua", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                                         }
                                         TextButton(
                                             onClick = {
                                                 appViewModel.setAllStagedSelected(false)
                                                 toastController.showSuccess("Pilihan dibersihkan")
                                             },
+                                            colors = palette.textActionColors(palette.textMuted),
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                                         ) {
-                                            Text("Batal", fontSize = 10.5.sp, color = palette.textMuted)
+                                            Text("Batal", fontSize = 10.5.sp)
                                         }
                                     }
 
@@ -829,17 +871,19 @@ class StagingFilesActivity : ComponentActivity() {
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 TextButton(
                                                     onClick = { expandedTreeFolders = allFolderPaths },
+                                                    colors = palette.textActionColors(palette.rose),
                                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                                     modifier = Modifier.height(28.dp)
                                                 ) {
-                                                    Text("Buka Semua", fontSize = 10.sp, color = palette.rose, fontWeight = FontWeight.SemiBold)
+                                                    Text("Buka Semua", fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                                                 }
                                                 TextButton(
                                                     onClick = { expandedTreeFolders = emptySet() },
+                                                    colors = palette.textActionColors(palette.textMuted),
                                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                                     modifier = Modifier.height(28.dp)
                                                 ) {
-                                                    Text("Tutup Semua", fontSize = 10.sp, color = palette.textMuted)
+                                                    Text("Tutup Semua", fontSize = 10.sp)
                                                 }
                                             }
                                         }
@@ -876,7 +920,11 @@ class StagingFilesActivity : ComponentActivity() {
                                                 Icon(Icons.Default.SearchOff, contentDescription = null, tint = palette.rose, modifier = Modifier.size(44.dp))
                                                 Text("Tidak ada berkas yang cocok pada filter ini.", fontWeight = FontWeight.Medium, color = palette.dark)
                                                 if (currentPath.isNotBlank() && viewMode == VIEW_MODE_DIR) {
-                                                    OutlinedButton(onClick = { currentPath = "" }) {
+                                                    OutlinedButton(
+                                                        onClick = { currentPath = "" },
+                                                        colors = palette.outlinedActionColors(),
+                                                        border = palette.outlinedActionBorder()
+                                                    ) {
                                                         Text("Kembali ke root", fontSize = 11.sp)
                                                     }
                                                 }
@@ -1401,7 +1449,7 @@ class StagingFilesActivity : ComponentActivity() {
                                                     toastController.showError("Gagal membuka dengan aplikasi luar: ${e.localizedMessage}")
                                                 }
                                             },
-                                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.dark)
+                                            colors = palette.accentButtonColors()
                                         ) {
                                             Icon(Icons.Default.OpenInNew, null, modifier = Modifier.size(14.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
@@ -1409,7 +1457,7 @@ class StagingFilesActivity : ComponentActivity() {
                                         }
                                         Button(
                                             onClick = { exportSingleFileLauncher.launch(entry.path.substringAfterLast('/')) },
-                                            colors = ButtonDefaults.buttonColors(containerColor = palette.dark)
+                                            colors = palette.primaryButtonColors()
                                         ) {
                                             Icon(Icons.Default.SaveAlt, null, modifier = Modifier.size(14.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
@@ -1418,9 +1466,13 @@ class StagingFilesActivity : ComponentActivity() {
                                     }
                                 },
                                 dismissButton = {
-                                    TextButton(onClick = { inspectTargetEntry = null }) { Text("Tutup") }
+                                    TextButton(
+                                        onClick = { inspectTargetEntry = null },
+                                        colors = palette.textActionColors(palette.dark)
+                                    ) { Text("Tutup") }
                                 },
-                                shape = RoundedCornerShape(20.dp)
+                                shape = RoundedCornerShape(20.dp),
+                                containerColor = palette.opaqueModalBg(0.97f)
                             )
                         }
 
@@ -1511,14 +1563,21 @@ class StagingFilesActivity : ComponentActivity() {
                                 confirmButton = {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (zoomScale > 1f) {
-                                            TextButton(onClick = { zoomScale = 1f; panOffset = Offset.Zero }) {
+                                            TextButton(
+                                                onClick = { zoomScale = 1f; panOffset = Offset.Zero },
+                                                colors = palette.textActionColors(palette.rose)
+                                            ) {
                                                 Text("Reset Zoom")
                                             }
                                         }
-                                        Button(onClick = { imagePreviewEntry = null }) { Text("Tutup") }
+                                        Button(
+                                            onClick = { imagePreviewEntry = null },
+                                            colors = palette.primaryButtonColors()
+                                        ) { Text("Tutup") }
                                     }
                                 },
-                                shape = RoundedCornerShape(20.dp)
+                                shape = RoundedCornerShape(20.dp),
+                                containerColor = palette.opaqueModalBg(0.97f)
                             )
                         }
 
@@ -1633,12 +1692,16 @@ class StagingFilesActivity : ComponentActivity() {
                                     }
                                 },
                                 confirmButton = {
-                                    Button(onClick = {
-                                        runCatching { if (mediaPlayer.isPlaying) mediaPlayer.stop(); mediaPlayer.release() }
-                                        mediaPreviewEntry = null
-                                    }) { Text("Tutup") }
+                                    Button(
+                                        onClick = {
+                                            runCatching { if (mediaPlayer.isPlaying) mediaPlayer.stop(); mediaPlayer.release() }
+                                            mediaPreviewEntry = null
+                                        },
+                                        colors = palette.primaryButtonColors()
+                                    ) { Text("Tutup") }
                                 },
-                                shape = RoundedCornerShape(20.dp)
+                                shape = RoundedCornerShape(20.dp),
+                                containerColor = palette.opaqueModalBg(0.97f)
                             )
                         }
 
@@ -1676,14 +1739,20 @@ class StagingFilesActivity : ComponentActivity() {
                                                 toastController.showSuccess("Folder $clean dibuat!")
                                             }
                                         },
-                                        enabled = folderName.trim().trim('/').isNotBlank()
+                                        enabled = folderName.trim().trim('/').isNotBlank(),
+                                        colors = palette.primaryButtonColors()
                                     ) {
                                         Text("Buat")
                                     }
                                 },
                                 dismissButton = {
-                                    TextButton(onClick = { showNewFolderDialog = false }) { Text("Batal") }
-                                }
+                                    TextButton(
+                                        onClick = { showNewFolderDialog = false },
+                                        colors = palette.textActionColors(palette.dark)
+                                    ) { Text("Batal") }
+                                },
+                                shape = RoundedCornerShape(20.dp),
+                                containerColor = palette.opaqueModalBg(0.97f)
                             )
                         }
 
@@ -1733,14 +1802,20 @@ class StagingFilesActivity : ComponentActivity() {
                                                 editTargetEntry = entry to bytes
                                             }
                                         },
-                                        enabled = filePath.trim().trimStart('/').isNotBlank()
+                                        enabled = filePath.trim().trimStart('/').isNotBlank(),
+                                        colors = palette.primaryButtonColors()
                                     ) {
                                         Text("Buat & Buka Editor")
                                     }
                                 },
                                 dismissButton = {
-                                    TextButton(onClick = { showNewFileDialog = false }) { Text("Batal") }
-                                }
+                                    TextButton(
+                                        onClick = { showNewFileDialog = false },
+                                        colors = palette.textActionColors(palette.dark)
+                                    ) { Text("Batal") }
+                                },
+                                shape = RoundedCornerShape(20.dp),
+                                containerColor = palette.opaqueModalBg(0.97f)
                             )
                         }
 
@@ -1772,14 +1847,20 @@ class StagingFilesActivity : ComponentActivity() {
                                                 toastController.showSuccess("Berhasil diubah menjadi $nextPath")
                                             }
                                         },
-                                        enabled = newName.isNotBlank()
+                                        enabled = newName.isNotBlank(),
+                                        colors = palette.primaryButtonColors()
                                     ) {
                                         Text("Simpan")
                                     }
                                 },
                                 dismissButton = {
-                                    TextButton(onClick = { itemToRename = null }) { Text("Batal") }
-                                }
+                                    TextButton(
+                                        onClick = { itemToRename = null },
+                                        colors = palette.textActionColors(palette.dark)
+                                    ) { Text("Batal") }
+                                },
+                                shape = RoundedCornerShape(20.dp),
+                                containerColor = palette.opaqueModalBg(0.97f)
                             )
                         }
 
@@ -1807,20 +1888,28 @@ class StagingFilesActivity : ComponentActivity() {
                                             itemToCopy = null
                                             itemToMove = null
                                             toastController.showSuccess("Berhasil ${if (isCopy) "disalin" else "dipindahkan"} ke $nextPath")
-                                        }
+                                        },
+                                        colors = palette.primaryButtonColors()
                                     ) {
                                         Text("Proses")
                                     }
                                 },
                                 dismissButton = {
-                                    TextButton(onClick = { itemToCopy = null; itemToMove = null }) { Text("Batal") }
-                                }
+                                    TextButton(
+                                        onClick = { itemToCopy = null; itemToMove = null },
+                                        colors = palette.textActionColors(palette.dark)
+                                    ) { Text("Batal") }
+                                },
+                                shape = RoundedCornerShape(20.dp),
+                                containerColor = palette.opaqueModalBg(0.97f)
                             )
                         }
                         ToastHost(
                             controller = toastController,
-                            modifier = Modifier
-                                .padding(top = 92.dp)
+                            configState = appConfig,
+                            topPadding = 12.dp,
+                            bottomBarClearance = 20.dp,
+                            onActionTriggered = toastActionHandler
                         )
                     }
                 }

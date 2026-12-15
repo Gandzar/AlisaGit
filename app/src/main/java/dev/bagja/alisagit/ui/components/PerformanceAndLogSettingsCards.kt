@@ -21,8 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.bagja.alisagit.data.database.AppConfigEntity
 import dev.bagja.alisagit.ui.screens.settings.SettingsSectionCard
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.util.FastLogProcessor
 import dev.bagja.alisagit.util.LogTxtDownloadScope
 import kotlin.math.roundToInt
@@ -153,6 +152,7 @@ fun AccelerationAndLogSettingsCards(
                                     onUpdateConfig { it.copy(refreshLoadPercent = preset) }
                                 },
                                 label = { Text("$preset%", fontSize = 11.sp) },
+                                colors = palette.filterChipColors(selectedContainer = palette.rose),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .testTag("settings_refresh_preset_$preset")

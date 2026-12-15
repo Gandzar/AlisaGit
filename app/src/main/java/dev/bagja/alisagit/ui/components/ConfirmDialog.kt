@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.bagja.alisagit.ui.theme.*
 
 @Composable
 fun UniversalConfirmDialog(
@@ -21,6 +22,7 @@ fun UniversalConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalKruzenPalette.current
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {
@@ -56,10 +58,7 @@ fun UniversalConfirmDialog(
                     onConfirm()
                     onDismiss()
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    contentColor = if (isDestructive) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
-                ),
+                colors = if (isDestructive) palette.errorButtonColors() else palette.primaryButtonColors(),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(confirmText)
@@ -68,13 +67,15 @@ fun UniversalConfirmDialog(
         dismissButton = {
             OutlinedButton(
                 onClick = onDismiss,
+                colors = palette.outlinedActionColors(),
+                border = palette.outlinedActionBorder(),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(cancelText)
             }
         },
         shape = RoundedCornerShape(20.dp),
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = palette.opaqueModalBg(0.97f)
     )
 }
 
@@ -84,6 +85,7 @@ fun DeleteRepoConfirmDialog(
     onConfirmDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalKruzenPalette.current
     var typedName by remember { mutableStateOf("") }
     val isMatch = typedName.trim() == repoName.trim()
 
@@ -138,11 +140,7 @@ fun DeleteRepoConfirmDialog(
                     }
                 },
                 enabled = isMatch,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    disabledContainerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.3f),
-                    contentColor = MaterialTheme.colorScheme.onError
-                ),
+                colors = palette.errorButtonColors(),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text("Hapus Repositori")
@@ -151,11 +149,14 @@ fun DeleteRepoConfirmDialog(
         dismissButton = {
             OutlinedButton(
                 onClick = onDismiss,
+                colors = palette.outlinedActionColors(),
+                border = palette.outlinedActionBorder(),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text("Batal")
             }
         },
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(20.dp),
+        containerColor = palette.opaqueModalBg(0.97f)
     )
 }

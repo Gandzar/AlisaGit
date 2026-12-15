@@ -27,8 +27,7 @@ import dev.bagja.alisagit.data.database.AppConfigEntity
 import dev.bagja.alisagit.data.model.GitHubRepo
 import dev.bagja.alisagit.data.repository.GitHubRepository
 import dev.bagja.alisagit.ui.components.*
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.util.OAuthHelper
 import dev.bagja.alisagit.viewmodel.AppStateViewModel
 import kotlinx.coroutines.launch
@@ -265,6 +264,7 @@ fun SettingsCredentialsScreen(
                         selected = autoReadme,
                         onClick = { autoReadme = !autoReadme },
                         label = { Text("Auto README", fontSize = 11.sp) },
+                        colors = palette.filterChipColors(selectedContainer = palette.rose),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.minimumInteractiveComponentSize()
                     )
@@ -278,6 +278,7 @@ fun SettingsCredentialsScreen(
                             }
                         },
                         label = { Text("Licence: ${autoLicense.ifBlank { "Off" }}", fontSize = 11.sp) },
+                        colors = palette.filterChipColors(selectedContainer = palette.rose),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.minimumInteractiveComponentSize()
                     )
@@ -292,6 +293,7 @@ fun SettingsCredentialsScreen(
                             }
                         },
                         label = { Text(".gitignore: ${autoGitignore.ifBlank { "Off" }}", fontSize = 11.sp) },
+                        colors = palette.filterChipColors(selectedContainer = palette.rose),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.minimumInteractiveComponentSize()
                     )
@@ -299,7 +301,7 @@ fun SettingsCredentialsScreen(
 
                 Button(
                     onClick = { showSaveConfigConfirmDialog = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.rose, contentColor = palette.cream),
+                    colors = palette.roseButtonColors(),
                     shape = RoundedCornerShape(tokens.smallCornerRadius),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -602,7 +604,7 @@ fun SettingsCredentialsScreen(
                                 webhookUrlInput = ""
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.rose, contentColor = palette.cream),
+                        colors = palette.roseButtonColors(),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -649,7 +651,7 @@ fun SettingsCredentialsScreen(
                                         enabled = deployingWebhookRepo != item.repoFullName,
                                         shape = RoundedCornerShape(10.dp),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = palette.rose, contentColor = palette.cream),
+                                        colors = palette.roseButtonColors(),
                                         modifier = Modifier.heightIn(min = 38.dp)
                                     ) {
                                         Text(

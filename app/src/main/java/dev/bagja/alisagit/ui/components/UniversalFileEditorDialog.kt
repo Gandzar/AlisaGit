@@ -164,15 +164,17 @@ fun UniversalFileEditorDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        ModalToastOverlay()
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.90f)
                 .testTag("universal_file_editor_dialog"),
             shape = RoundedCornerShape(24.dp),
-            color = palette.cream,
-            border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
-            tonalElevation = 6.dp
+            color = palette.opaqueModalBg(0.97f),
+            border = androidx.compose.foundation.BorderStroke(1.dp, palette.modalBorderColor()),
+            tonalElevation = 8.dp,
+            shadowElevation = 12.dp
         ) {
             Column(
                 modifier = Modifier
@@ -299,25 +301,28 @@ fun UniversalFileEditorDialog(
                                 activeMode = EditorMode.CODE
                                 toastController.showWarning("Mode Teks Paksa aktif untuk file biner")
                             },
+                            colors = palette.outlinedActionColors(desiredContentColor = palette.rose),
+                            border = palette.outlinedActionBorder(desiredColor = palette.rose.copy(alpha = 0.5f)),
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.height(30.dp)
                         ) {
-                            Text("Paksa Edit Teks", fontSize = 10.sp, color = palette.rose)
+                            Text("Paksa Edit Teks", fontSize = 10.sp)
                         }
                     }
                     if (onRunWorkflow != null) {
                         Button(
                             onClick = onRunWorkflow,
                             enabled = !isSaving,
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                            colors = palette.primaryButtonColors(),
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier
                                 .height(30.dp)
                                 .testTag("editor_run_workflow_btn")
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp))
+                            val iconTint = if (!isSaving) palette.readableInk(palette.accent, containerColor = palette.dark) else LocalContentColor.current
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = iconTint, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Run Workflow", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
@@ -325,35 +330,41 @@ fun UniversalFileEditorDialog(
                     if (!remoteHtmlUrl.isNullOrBlank()) {
                         OutlinedButton(
                             onClick = { copyUrlToClipboard(context, "URL File GitHub", remoteHtmlUrl, toastController) },
+                            colors = palette.outlinedActionColors(),
+                            border = palette.outlinedActionBorder(),
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier.height(30.dp)
                         ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = null, tint = palette.dark, modifier = Modifier.size(13.dp))
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, tint = LocalContentColor.current, modifier = Modifier.size(13.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Salin URL", fontSize = 10.sp, color = palette.dark)
+                            Text("Salin URL", fontSize = 10.sp)
                         }
                         OutlinedButton(
                             onClick = { openUrlInBrowser(context, remoteHtmlUrl, toastController) },
+                            colors = palette.outlinedActionColors(desiredContentColor = palette.rose),
+                            border = palette.outlinedActionBorder(desiredColor = palette.rose.copy(alpha = 0.5f)),
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier.height(30.dp)
                         ) {
-                            Icon(Icons.Default.OpenInNew, contentDescription = null, tint = palette.rose, modifier = Modifier.size(13.dp))
+                            Icon(Icons.Default.OpenInNew, contentDescription = null, tint = LocalContentColor.current, modifier = Modifier.size(13.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Buka Browser", fontSize = 10.sp, color = palette.rose)
+                            Text("Buka Browser", fontSize = 10.sp)
                         }
                     }
                     if (!remoteRawUrl.isNullOrBlank()) {
                         OutlinedButton(
                             onClick = { copyUrlToClipboard(context, "Raw URL", remoteRawUrl, toastController) },
+                            colors = palette.outlinedActionColors(),
+                            border = palette.outlinedActionBorder(),
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier.height(30.dp)
                         ) {
-                            Icon(Icons.Default.Link, contentDescription = null, tint = palette.dark, modifier = Modifier.size(13.dp))
+                            Icon(Icons.Default.Link, contentDescription = null, tint = LocalContentColor.current, modifier = Modifier.size(13.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Salin Raw", fontSize = 10.sp, color = palette.dark)
+                            Text("Salin Raw", fontSize = 10.sp)
                         }
                     }
                 }
@@ -465,6 +476,8 @@ fun UniversalFileEditorDialog(
                     OutlinedButton(
                         onClick = { if (!isSaving) onDismiss() },
                         enabled = !isSaving,
+                        colors = palette.outlinedActionColors(),
+                        border = palette.outlinedActionBorder(enabled = !isSaving),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f)
                     ) {
@@ -488,14 +501,14 @@ fun UniversalFileEditorDialog(
                                 onSaveBytes(finalBytes, commitMessage.ifBlank { "Update $fileName" })
                             },
                             enabled = !isSaving,
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                            colors = palette.primaryButtonColors(),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .weight(1.4f)
                                 .testTag("save_file_editor_btn")
                         ) {
                             if (isSaving) {
-                                CircularProgressIndicator(color = palette.cream, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                CircularProgressIndicator(color = LocalContentColor.current, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Menyimpan...")
                             } else {
@@ -527,8 +540,10 @@ private fun ModeChip(
         shape = RoundedCornerShape(14.dp),
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = palette.dark,
-            selectedLabelColor = palette.cream,
-            selectedLeadingIconColor = palette.accent
+            selectedLabelColor = palette.contrastOn(palette.dark),
+            selectedLeadingIconColor = palette.readableInk(palette.accent, containerColor = palette.dark),
+            labelColor = palette.readableInk(palette.dark),
+            iconColor = palette.readableInk(palette.dark)
         )
     )
 }
@@ -618,21 +633,31 @@ private fun VirtualizedFastCodeEditorPane(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val toolChipColors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = palette.dark,
+                selectedLabelColor = palette.contrastOn(palette.dark),
+                selectedLeadingIconColor = palette.readableInk(palette.accent, containerColor = palette.dark),
+                labelColor = palette.readableInk(palette.dark),
+                iconColor = palette.readableInk(palette.dark)
+            )
             FilterChip(
                 selected = showFindReplace,
                 onClick = onToggleFindReplace,
+                colors = toolChipColors,
                 label = { Text("Cari & Ganti", fontSize = 10.sp) },
                 leadingIcon = { Icon(Icons.Default.Search, null, modifier = Modifier.size(13.dp)) }
             )
             FilterChip(
                 selected = wordWrap,
                 onClick = onToggleWordWrap,
+                colors = toolChipColors,
                 label = { Text(if (wordWrap) "Wrap ON" else "Lite No-Wrap", fontSize = 10.sp) },
                 leadingIcon = { Icon(Icons.Default.WrapText, null, modifier = Modifier.size(13.dp)) }
             )
             FilterChip(
                 selected = showSyntaxPreview,
                 onClick = onToggleSyntaxPreview,
+                colors = toolChipColors,
                 label = { Text(if (showSyntaxPreview) "Mode Edit" else "Syntax Warna", fontSize = 10.sp) },
                 leadingIcon = { Icon(Icons.Default.Palette, null, modifier = Modifier.size(13.dp)) }
             )
@@ -743,9 +768,10 @@ private fun VirtualizedFastCodeEditorPane(
                                 }
                             }
                         },
-                        enabled = findQuery.isNotBlank() && debouncedMatchCount > 0
+                        enabled = findQuery.isNotBlank() && debouncedMatchCount > 0,
+                        colors = palette.textActionColors(palette.rose)
                     ) {
-                        Text("Lompat ke Cocok", fontSize = 10.sp, color = palette.rose)
+                        Text("Lompat ke Cocok", fontSize = 10.sp)
                     }
                     Button(
                         onClick = {
@@ -762,7 +788,7 @@ private fun VirtualizedFastCodeEditorPane(
                             }
                         },
                         enabled = findQuery.isNotBlank() && debouncedMatchCount > 0,
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                        colors = palette.primaryButtonColors(),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.height(30.dp)
@@ -951,21 +977,31 @@ private fun CodeEditorPane(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val classicToolChipColors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = palette.dark,
+                selectedLabelColor = palette.contrastOn(palette.dark),
+                selectedLeadingIconColor = palette.readableInk(palette.accent, containerColor = palette.dark),
+                labelColor = palette.readableInk(palette.dark),
+                iconColor = palette.readableInk(palette.dark)
+            )
             FilterChip(
                 selected = showFindReplace,
                 onClick = onToggleFindReplace,
+                colors = classicToolChipColors,
                 label = { Text("Cari & Ganti", fontSize = 10.sp) },
                 leadingIcon = { Icon(Icons.Default.Search, null, modifier = Modifier.size(13.dp)) }
             )
             FilterChip(
                 selected = wordWrap,
                 onClick = onToggleWordWrap,
+                colors = classicToolChipColors,
                 label = { Text("Word Wrap", fontSize = 10.sp) },
                 leadingIcon = { Icon(Icons.Default.WrapText, null, modifier = Modifier.size(13.dp)) }
             )
             FilterChip(
                 selected = showSyntaxPreview,
                 onClick = onToggleSyntaxPreview,
+                colors = classicToolChipColors,
                 label = { Text(if (showSyntaxPreview) "Mode Edit" else "Syntax Highlight", fontSize = 10.sp) },
                 leadingIcon = { Icon(Icons.Default.Palette, null, modifier = Modifier.size(13.dp)) }
             )
@@ -1005,7 +1041,7 @@ private fun CodeEditorPane(
                             }
                         },
                         enabled = findQuery.isNotBlank() && matchCount > 0,
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                        colors = palette.primaryButtonColors(),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.height(30.dp)
@@ -1226,7 +1262,7 @@ private fun KeyValueTreeEditorPane(
                         newValue = ""
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                colors = palette.primaryButtonColors(),
                 contentPadding = PaddingValues(horizontal = 10.dp),
                 shape = RoundedCornerShape(10.dp)
             ) {
@@ -1404,7 +1440,7 @@ private fun MediaAudioPane(fileName: String, bytes: ByteArray) {
                     }
                 }
             },
-            colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+            colors = palette.primaryButtonColors(),
             shape = RoundedCornerShape(18.dp)
         ) {
             Icon(if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null)
@@ -1514,6 +1550,8 @@ private fun BinaryAndArchivePane(
             }
             OutlinedButton(
                 onClick = onReplaceBinary,
+                colors = palette.outlinedActionColors(),
+                border = palette.outlinedActionBorder(),
                 shape = RoundedCornerShape(12.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
             ) {
@@ -1579,7 +1617,7 @@ private fun BinaryAndArchivePane(
                             }
                         },
                         enabled = !isUnpacking,
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                        colors = palette.primaryButtonColors(),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
@@ -1590,6 +1628,8 @@ private fun BinaryAndArchivePane(
                 } else {
                     OutlinedButton(
                         onClick = { showAddEntryDialog = true },
+                        colors = palette.outlinedActionColors(),
+                        border = palette.outlinedActionBorder(),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
@@ -1628,7 +1668,7 @@ private fun BinaryAndArchivePane(
                                 )
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                        colors = palette.primaryButtonColors(),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                     ) {
@@ -1796,13 +1836,13 @@ private fun BinaryAndArchivePane(
                             toastController.showSuccess("Entri ${target.relativePath} diperbarui")
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream)
+                    colors = palette.primaryButtonColors()
                 ) {
                     Text("Simpan Entri")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { editingZipFile = null }) { Text("Batal") }
+                TextButton(onClick = { editingZipFile = null }, colors = palette.textActionColors(palette.dark)) { Text("Batal") }
             }
         )
     }
@@ -1849,13 +1889,13 @@ private fun BinaryAndArchivePane(
                             }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream)
+                    colors = palette.primaryButtonColors()
                 ) {
                     Text("Tambahkan")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddEntryDialog = false }) { Text("Batal") }
+                TextButton(onClick = { showAddEntryDialog = false }, colors = palette.textActionColors(palette.dark)) { Text("Batal") }
             }
         )
     }

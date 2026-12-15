@@ -369,6 +369,52 @@ enum class UiDensity {
     NYAMAN
 }
 
+enum class NotificationStyleMode(val id: String, val label: String, val shortDesc: String) {
+    NATIVE("native", "Native Bawaan", "Toast sistem Android asli di bagian bawah layar"),
+    ISLAND("island", "Dynamic Island", "Kapsul spring interaktif dengan aksi cepat inline"),
+    LIQUID("liquid", "Liquid Bar", "Kartu border bercahaya dengan gelombang fluida 60fps"),
+    CLASSIC("classic", "Classic Notif", "Kartu heads-up SMS dengan preview multi-baris");
+
+    companion object {
+        fun fromNameOrId(raw: String?): NotificationStyleMode {
+            val clean = raw?.trim().orEmpty()
+            return entries.firstOrNull {
+                it.name.equals(clean, ignoreCase = true) || it.id.equals(clean, ignoreCase = true)
+            } ?: ISLAND
+        }
+    }
+}
+
+enum class NotificationPosition(val id: String, val label: String) {
+    TOP("top", "Atas (Top)"),
+    BOTTOM("bottom", "Bawah (Di atas Navbar)");
+
+    companion object {
+        fun fromNameOrId(raw: String?): NotificationPosition {
+            val clean = raw?.trim().orEmpty()
+            return entries.firstOrNull {
+                it.name.equals(clean, ignoreCase = true) || it.id.equals(clean, ignoreCase = true)
+            } ?: TOP
+        }
+    }
+}
+
+enum class NotificationDurationMode(val id: String, val label: String, val durationMs: Long?) {
+    SHORT_2500("2.5s", "2.5s", 2500L),
+    NORMAL_4000("4s", "4s", 4000L),
+    LONG_6000("6s", "6s", 6000L),
+    MANUAL("manual", "Manual Tutup", null);
+
+    companion object {
+        fun fromNameOrId(raw: String?): NotificationDurationMode {
+            val clean = raw?.trim().orEmpty()
+            return entries.firstOrNull {
+                it.name.equals(clean, ignoreCase = true) || it.id.equals(clean, ignoreCase = true)
+            } ?: NORMAL_4000
+        }
+    }
+}
+
 data class ThemeSettingsEntity(
     val themeMode: ThemeMode = ThemeMode.TONAL_DARK,
     val fontScale: Float = 1.0f,
@@ -584,6 +630,15 @@ data class AppConfigBackupPayload(
     val enableInlineUploadFileManager: Boolean = true,
     val enableAboutMenuShortcut: Boolean = true,
     val showAboutBaseInspirationCard: Boolean = true,
+    val notificationStyleMode: String = NotificationStyleMode.ISLAND.name,
+    val notificationPosition: String = NotificationPosition.TOP.name,
+    val notificationDurationMode: String = NotificationDurationMode.NORMAL_4000.name,
+    val enableFloatingToastEngine: Boolean = true,
+    val enableToastHaptic: Boolean = true,
+    val enableParallelNativeToast: Boolean = false,
+    val enableBackgroundCriticalNativeToast: Boolean = true,
+    val enableToastDetailedInfo: Boolean = true,
+    val enableHttpErrorFloatingToast: Boolean = true,
     val themeSettings: ThemeSettingsEntity = ThemeSettingsEntity(),
     val webhooks: List<RepoWebhookEntity> = emptyList()
 )

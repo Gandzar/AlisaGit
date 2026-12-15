@@ -33,8 +33,7 @@ import dev.bagja.alisagit.ui.components.AttributionFooter
 import dev.bagja.alisagit.ui.components.LocalToastController
 import dev.bagja.alisagit.ui.components.ThinHighlightText
 import dev.bagja.alisagit.ui.components.UniversalConfirmDialog
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.*
 
 @Composable
 fun SettingsSystemInfoScreen(
@@ -169,7 +168,7 @@ fun SettingsSystemInfoScreen(
                         clipboard.setPrimaryClip(ClipData.newPlainText("System Diagnostics", infoText))
                         toastController.showSuccess("Laporan diagnostik disalin ke clipboard!")
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.rose, contentColor = palette.cream),
+                    colors = palette.roseButtonColors(),
                     shape = RoundedCornerShape(tokens.smallCornerRadius),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -184,16 +183,17 @@ fun SettingsSystemInfoScreen(
                 if (currentUser != null) {
                     OutlinedButton(
                         onClick = { showLogoutConfirm = true },
+                        colors = palette.outlinedActionColors(palette.error),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
-                        border = BorderStroke(1.dp, palette.error.copy(alpha = 0.5f)),
+                        border = palette.outlinedActionBorder(palette.error.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .testTag("system_info_logout_btn")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = palette.error, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Logout dari @${currentUser.login}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.error)
+                        Text("Logout dari @${currentUser.login}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

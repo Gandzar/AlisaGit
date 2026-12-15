@@ -188,7 +188,7 @@ fun WorkflowReleaseScreen(
                             icon = { Icon(Icons.Default.Sell, contentDescription = null) },
                             text = { Text("New Release", maxLines = 1, softWrap = false) },
                             containerColor = palette.dark,
-                            contentColor = palette.cream,
+                            contentColor = palette.contrastOn(palette.dark),
                             modifier = Modifier.testTag("fab_create_release")
                         )
                     }
@@ -201,7 +201,7 @@ fun WorkflowReleaseScreen(
                             icon = { Icon(Icons.Default.AltRoute, contentDescription = null) },
                             text = { Text("New Branch", maxLines = 1, softWrap = false) },
                             containerColor = palette.dark,
-                            contentColor = palette.cream,
+                            contentColor = palette.contrastOn(palette.dark),
                             modifier = Modifier.testTag("fab_create_branch")
                         )
                     }
@@ -214,7 +214,7 @@ fun WorkflowReleaseScreen(
                             icon = { Icon(Icons.Default.VpnKey, contentDescription = null) },
                             text = { Text("New Secret", maxLines = 1, softWrap = false) },
                             containerColor = palette.dark,
-                            contentColor = palette.cream,
+                            contentColor = palette.contrastOn(palette.dark),
                             modifier = Modifier.testTag("fab_create_secret")
                         )
                     }
@@ -714,6 +714,8 @@ fun WorkflowReleaseScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = { deviceAssetLauncher.launch(arrayOf("*/*")) },
+                            colors = palette.outlinedActionColors(),
+                            border = palette.outlinedActionBorder(),
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier.weight(1f)
@@ -724,6 +726,8 @@ fun WorkflowReleaseScreen(
                         }
                         OutlinedButton(
                             onClick = { showInternalPicker = true },
+                            colors = palette.outlinedActionColors(),
+                            border = palette.outlinedActionBorder(),
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             modifier = Modifier.weight(1f)
@@ -809,16 +813,24 @@ fun WorkflowReleaseScreen(
                             )
                         }
                     },
-                    enabled = !isPublishing && tagName.isNotBlank()
+                    enabled = !isPublishing && tagName.isNotBlank(),
+                    colors = palette.primaryButtonColors()
                 ) {
                     Text(if (isPublishing) "Publikasi ($publishPercent%)" else "Publikasikan")
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { if (!isPublishing) showCreateReleaseDialog = false }, enabled = !isPublishing) {
+                OutlinedButton(
+                    onClick = { if (!isPublishing) showCreateReleaseDialog = false },
+                    enabled = !isPublishing,
+                    colors = palette.outlinedActionColors(),
+                    border = palette.outlinedActionBorder(enabled = !isPublishing)
+                ) {
                     Text("Batal")
                 }
-            }
+            },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = palette.opaqueModalBg(0.97f)
         )
 
         if (showInternalPicker) {
@@ -865,8 +877,13 @@ fun WorkflowReleaseScreen(
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = { showInternalPicker = false }) { Text("Tutup") }
-                }
+                    TextButton(
+                        onClick = { showInternalPicker = false },
+                        colors = palette.textActionColors(palette.dark)
+                    ) { Text("Tutup") }
+                },
+                shape = RoundedCornerShape(20.dp),
+                containerColor = palette.opaqueModalBg(0.97f)
             )
         }
     }
@@ -935,16 +952,23 @@ fun WorkflowReleaseScreen(
                             )
                         }
                     },
-                    enabled = newBranchName.isNotBlank()
+                    enabled = newBranchName.isNotBlank(),
+                    colors = palette.primaryButtonColors()
                 ) {
                     Text("Buat Branch")
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { showCreateBranchDialog = false }) {
+                OutlinedButton(
+                    onClick = { showCreateBranchDialog = false },
+                    colors = palette.outlinedActionColors(),
+                    border = palette.outlinedActionBorder()
+                ) {
                     Text("Batal")
                 }
-            }
+            },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = palette.opaqueModalBg(0.97f)
         )
     }
 
@@ -1092,6 +1116,8 @@ private fun UpsertSecretDialog(
                 OutlinedButton(
                     onClick = { base64FileLauncher.launch(arrayOf("*/*")) },
                     enabled = !isSaving,
+                    colors = palette.outlinedActionColors(),
+                    border = palette.outlinedActionBorder(enabled = !isSaving),
                     shape = RoundedCornerShape(tokens.smallCornerRadius),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1118,19 +1144,24 @@ private fun UpsertSecretDialog(
                     }
                 },
                 enabled = !isSaving && cleanSecretName.isNotBlank() && secretValue.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                colors = palette.primaryButtonColors(),
                 modifier = Modifier.testTag("save_secret_confirm_btn")
             ) {
                 Text(if (isSaving) "Menyimpan (65%)..." else "Enkripsi & Simpan")
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = { if (!isSaving) onDismiss() }, enabled = !isSaving) {
+            OutlinedButton(
+                onClick = { if (!isSaving) onDismiss() },
+                enabled = !isSaving,
+                colors = palette.outlinedActionColors(),
+                border = palette.outlinedActionBorder(enabled = !isSaving)
+            ) {
                 Text("Batal")
             }
         },
         shape = RoundedCornerShape(20.dp),
-        containerColor = palette.cardBg
+        containerColor = palette.opaqueModalBg(0.97f)
     )
 }
 
@@ -1188,14 +1219,16 @@ private fun WorkflowRunDetailDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        ModalToastOverlay()
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.88f)
                 .testTag("workflow_run_detail_dialog"),
             shape = RoundedCornerShape(tokens.cardCornerRadius + 4.dp),
-            color = palette.cream,
-            border = BorderStroke(1.dp, palette.border)
+            color = palette.opaqueModalBg(0.97f),
+            border = BorderStroke(1.dp, palette.modalBorderColor()),
+            shadowElevation = 12.dp
         ) {
             Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                 Row(
@@ -1306,7 +1339,7 @@ private fun WorkflowRunDetailDialog(
                                             }
                                         },
                                         enabled = !art.expired && !anyBusy,
-                                        colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                        colors = palette.primaryButtonColors(),
                                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                         modifier = Modifier.weight(1f).height(34.dp)
@@ -1363,14 +1396,16 @@ private fun WorkflowRunDetailDialog(
                                             }
                                         },
                                         enabled = !art.expired && !anyBusy,
+                                        colors = palette.outlinedActionColors(),
+                                        border = palette.outlinedActionBorder(enabled = !art.expired && !anyBusy),
                                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                         modifier = Modifier.weight(1f).height(34.dp)
                                     ) {
                                         if (downloadingArtifactId == art.id) {
-                                            Text("Unduh ${artifactProgress.percent}%", fontSize = 10.sp, color = palette.rose, maxLines = 1, softWrap = false)
+                                            Text("Unduh ${artifactProgress.percent}%", fontSize = 10.sp, maxLines = 1, softWrap = false)
                                         } else {
-                                            Text("Unduh ZIP (Utuh)", fontSize = 10.sp, color = palette.dark, maxLines = 1, softWrap = false)
+                                            Text("Unduh ZIP (Utuh)", fontSize = 10.sp, maxLines = 1, softWrap = false)
                                         }
                                     }
                                 }
@@ -1670,7 +1705,7 @@ private fun LazyListScope.actionsListItems(
                             Spacer(modifier = Modifier.width(6.dp))
                             Button(
                                 onClick = { onRerun(run.id) },
-                                colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                colors = palette.primaryButtonColors(),
                                 shape = RoundedCornerShape(tokens.smallCornerRadius),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                             ) {
@@ -1939,7 +1974,7 @@ private fun LazyListScope.secretsListItems(
                     Spacer(modifier = Modifier.height(12.dp))
                     Button(
                         onClick = onCreateNew,
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                        colors = palette.primaryButtonColors(),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         modifier = Modifier.testTag("empty_add_secret_btn")
                     ) {
@@ -2015,13 +2050,15 @@ private fun LazyListScope.secretsListItems(
                         Spacer(modifier = Modifier.width(6.dp))
                         OutlinedButton(
                             onClick = { onEditSecret(sec.name) },
+                            colors = palette.outlinedActionColors(),
+                            border = palette.outlinedActionBorder(),
                             shape = RoundedCornerShape(tokens.smallCornerRadius),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier
                                 .height(34.dp)
                                 .testTag("edit_secret_${sec.name}")
                         ) {
-                            Text("Update", fontSize = 10.sp, color = palette.dark, maxLines = 1, softWrap = false)
+                            Text("Update", fontSize = 10.sp, maxLines = 1, softWrap = false)
                         }
                         Spacer(modifier = Modifier.width(4.dp))
                         IconButton(

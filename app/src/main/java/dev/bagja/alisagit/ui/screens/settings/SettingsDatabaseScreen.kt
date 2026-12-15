@@ -23,8 +23,7 @@ import androidx.compose.ui.unit.sp
 import dev.bagja.alisagit.data.database.AppDatabaseHelper
 import dev.bagja.alisagit.data.repository.GitHubRepository
 import dev.bagja.alisagit.ui.components.*
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.*
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -154,23 +153,24 @@ fun SettingsDatabaseScreen(
                 ) {
                     OutlinedButton(
                         onClick = { showClearCacheConfirmDialog = true },
+                        colors = palette.outlinedActionColors(palette.dark),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        border = palette.outlinedActionBorder(),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .testTag("clear_cache_db_btn")
                     ) {
-                        Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.rose)
+                        Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.readableInk(palette.rose))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Bersihkan Cache", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.dark)
+                        Text("Bersihkan Cache", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
 
                     Button(
                         onClick = { showResetDbConfirmDialog = true },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.error.copy(alpha = 0.16f),
-                            contentColor = palette.error
+                        colors = palette.outlinedActionColors(
+                            desiredContentColor = palette.error,
+                            containerColor = palette.error.copy(alpha = 0.16f)
                         ),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         modifier = Modifier
@@ -210,7 +210,7 @@ fun SettingsDatabaseScreen(
                             val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
                             exportBackupLauncher.launch("alisagit_config_backup_$stamp.json")
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.rose, contentColor = palette.cream),
+                        colors = palette.roseButtonColors(),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
@@ -227,17 +227,18 @@ fun SettingsDatabaseScreen(
                         onClick = {
                             importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                         },
+                        colors = palette.outlinedActionColors(palette.rose),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
-                        border = BorderStroke(1.dp, palette.border),
+                        border = palette.outlinedActionBorder(),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .testTag("import_config_backup_btn")
                     ) {
-                        Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.rose)
+                        Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Restore (.json)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.rose, maxLines = 1)
+                        Text("Restore (.json)", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }

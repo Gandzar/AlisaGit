@@ -180,14 +180,16 @@ internal fun InteractiveWorkflowGeneratorDialog(
         onDismissRequest = { if (!isBusy) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        ModalToastOverlay()
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.96f)
                 .fillMaxHeight(0.92f)
                 .testTag("workflow_generator_dialog"),
             shape = RoundedCornerShape(tokens.cardCornerRadius + 4.dp),
-            color = palette.cream,
-            border = BorderStroke(1.dp, palette.border)
+            color = palette.opaqueModalBg(0.97f),
+            border = BorderStroke(1.dp, palette.modalBorderColor()),
+            shadowElevation = 12.dp
         ) {
             Column(
                 modifier = Modifier
@@ -235,6 +237,8 @@ internal fun InteractiveWorkflowGeneratorDialog(
                     OutlinedButton(
                         onClick = { showRepoExplorerDialog = true },
                         enabled = !isBusy,
+                        colors = palette.outlinedActionColors(),
+                        border = palette.outlinedActionBorder(enabled = !isBusy),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
@@ -243,11 +247,11 @@ internal fun InteractiveWorkflowGeneratorDialog(
                             .testTag("workflow_load_from_repo_btn")
                     ) {
                         if (isLoadingFromRepo) {
-                            Text("Memuat (50%)...", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = palette.rose, maxLines = 1, softWrap = false)
+                            Text("Memuat (50%)...", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         } else {
-                            Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.dark)
+                            Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("Muat dari Repo", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = palette.dark, maxLines = 1, softWrap = false)
+                            Text("Muat dari Repo", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }
                     }
 
@@ -256,6 +260,8 @@ internal fun InteractiveWorkflowGeneratorDialog(
                             localYamlPickerLauncher.launch(arrayOf("application/x-yaml", "text/yaml", "text/plain", "*/*"))
                         },
                         enabled = !isBusy,
+                        colors = palette.outlinedActionColors(desiredContentColor = palette.rose),
+                        border = palette.outlinedActionBorder(palette.rose, enabled = !isBusy),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
@@ -263,9 +269,9 @@ internal fun InteractiveWorkflowGeneratorDialog(
                             .height(38.dp)
                             .testTag("workflow_load_from_local_btn")
                     ) {
-                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.rose)
+                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(5.dp))
-                        Text("Muat dari Lokal HP", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = palette.rose, maxLines = 1, softWrap = false)
+                        Text("Muat dari Lokal HP", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     }
                 }
 
@@ -470,6 +476,8 @@ internal fun InteractiveWorkflowGeneratorDialog(
                             toastController.showSuccess("Kode YAML disalin ke clipboard!")
                         },
                         enabled = !isBusy && yamlText.isNotBlank(),
+                        colors = palette.outlinedActionColors(),
+                        border = palette.outlinedActionBorder(enabled = !isBusy && yamlText.isNotBlank()),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
@@ -477,9 +485,9 @@ internal fun InteractiveWorkflowGeneratorDialog(
                             .height(38.dp)
                             .testTag("workflow_copy_yaml_btn")
                     ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.dark)
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(5.dp))
-                        Text("Salin YAML", fontSize = 11.sp, color = palette.dark, maxLines = 1, softWrap = false)
+                        Text("Salin YAML", fontSize = 11.sp, maxLines = 1, softWrap = false)
                     }
 
                     OutlinedButton(
@@ -490,6 +498,8 @@ internal fun InteractiveWorkflowGeneratorDialog(
                             toastController.showInfo("Template workflow direset ke bawaan.")
                         },
                         enabled = !isBusy,
+                        colors = palette.outlinedActionColors(desiredContentColor = palette.rose),
+                        border = palette.outlinedActionBorder(palette.rose, enabled = !isBusy),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
@@ -497,9 +507,9 @@ internal fun InteractiveWorkflowGeneratorDialog(
                             .height(38.dp)
                             .testTag("workflow_reset_template_btn")
                     ) {
-                        Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.rose)
+                        Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(5.dp))
-                        Text("Reset Template", fontSize = 11.sp, color = palette.rose, maxLines = 1, softWrap = false)
+                        Text("Reset Template", fontSize = 11.sp, maxLines = 1, softWrap = false)
                     }
                 }
 
@@ -521,6 +531,8 @@ internal fun InteractiveWorkflowGeneratorDialog(
                     OutlinedButton(
                         onClick = { pendingConfirmAction = "COMMIT_ONLY" },
                         enabled = !isBusy && yamlText.isNotBlank(),
+                        colors = palette.outlinedActionColors(),
+                        border = palette.outlinedActionBorder(enabled = !isBusy && yamlText.isNotBlank()),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         modifier = Modifier
@@ -529,18 +541,18 @@ internal fun InteractiveWorkflowGeneratorDialog(
                             .testTag("workflow_commit_only_btn")
                     ) {
                         if (isCommitting) {
-                            Text("Commit $commitPercent%", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = palette.dark, maxLines = 1, softWrap = false)
+                            Text("Commit $commitPercent%", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         } else {
-                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.dark)
+                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("Commit ke Repo", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.dark, maxLines = 1, softWrap = false)
+                            Text("Commit ke Repo", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }
                     }
 
                     Button(
                         onClick = { pendingConfirmAction = "COMMIT_AND_RUN" },
                         enabled = !isBusy && yamlText.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                        colors = palette.primaryButtonColors(),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         modifier = Modifier
@@ -606,10 +618,14 @@ internal fun InteractiveWorkflowGeneratorDialog(
                 }
             },
             confirmButton = {
-                OutlinedButton(onClick = { showBranchPickerDialog = false }) { Text("Tutup") }
+                OutlinedButton(
+                    onClick = { showBranchPickerDialog = false },
+                    colors = palette.outlinedActionColors(),
+                    border = palette.outlinedActionBorder()
+                ) { Text("Tutup") }
             },
             shape = RoundedCornerShape(tokens.cardCornerRadius),
-            containerColor = palette.cardBg
+            containerColor = palette.opaqueModalBg(0.97f)
         )
     }
 
@@ -788,14 +804,16 @@ private fun RepoWorkflowExplorerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        ModalToastOverlay()
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .fillMaxHeight(0.80f)
                 .testTag("repo_workflow_explorer_dialog"),
             shape = RoundedCornerShape(tokens.cardCornerRadius + 4.dp),
-            color = palette.cream,
-            border = BorderStroke(1.dp, palette.border)
+            color = palette.opaqueModalBg(0.97f),
+            border = BorderStroke(1.dp, palette.modalBorderColor()),
+            shadowElevation = 12.dp
         ) {
             Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
                 Row(
@@ -889,7 +907,11 @@ private fun RepoWorkflowExplorerDialog(
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Default.FolderOff, contentDescription = null, tint = palette.rose, modifier = Modifier.size(36.dp))
                             Text(errorText ?: "Folder kosong", fontSize = 12.sp, color = palette.textMuted)
-                            OutlinedButton(onClick = { loadDir("") }) {
+                            OutlinedButton(
+                                onClick = { loadDir("") },
+                                colors = palette.outlinedActionColors(),
+                                border = palette.outlinedActionBorder()
+                            ) {
                                 Text("Kembali ke Root")
                             }
                         }
@@ -1013,8 +1035,8 @@ private fun WorkflowQuickChip(
         } else null,
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = palette.dark,
-            selectedLabelColor = palette.cream,
-            selectedLeadingIconColor = palette.cream
+            selectedLabelColor = palette.contrastOn(palette.dark),
+            selectedLeadingIconColor = palette.contrastOn(palette.dark)
         ),
         modifier = Modifier
             .height(30.dp)

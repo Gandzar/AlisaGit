@@ -187,7 +187,7 @@ fun LoginScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = { onNavigate(Screen.Dashboard) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                    colors = palette.primaryButtonColors(),
                                     shape = RoundedCornerShape(20.dp),
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
@@ -197,12 +197,14 @@ fun LoginScreen(
                                 }
                                 OutlinedButton(
                                     onClick = { showDisconnectConfirm = true },
+                                    border = palette.outlinedActionBorder(palette.border),
+                                    colors = palette.outlinedActionColors(desiredContentColor = palette.rose),
                                     shape = RoundedCornerShape(20.dp),
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
                                         .testTag("login_disconnect_btn")
                                 ) {
-                                    Text("Putuskan", fontSize = 11.sp, color = palette.rose)
+                                    Text("Putuskan", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -269,6 +271,7 @@ fun LoginScreen(
                                     if (!isCurrent) {
                                         Button(
                                             onClick = { accountToSwitch = acc },
+                                            colors = palette.primaryButtonColors(),
                                             shape = RoundedCornerShape(8.dp),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                             modifier = Modifier.heightIn(min = 34.dp)
@@ -304,10 +307,7 @@ fun LoginScreen(
                             toastController.showError("Gagal membuka Chrome.")
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.dark,
-                        contentColor = palette.cream
-                    ),
+                    colors = palette.primaryButtonColors(),
                     shape = RoundedCornerShape(22.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -318,7 +318,7 @@ fun LoginScreen(
                         imageVector = Icons.Default.Language,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
-                        tint = palette.accent
+                        tint = palette.readableInk(palette.accent, containerColor = palette.dark)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -342,8 +342,11 @@ fun LoginScreen(
                         toastController.showInfo("Membuka halaman token GitHub di Chrome...")
                     },
                     shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(1.dp, palette.border),
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = palette.cardBg),
+                    border = palette.outlinedActionBorder(palette.border),
+                    colors = palette.outlinedActionColors(
+                        desiredContentColor = palette.dark,
+                        containerColor = palette.cardBg
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
@@ -353,12 +356,11 @@ fun LoginScreen(
                         imageVector = Icons.Default.VpnKey,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
-                        tint = palette.rose
+                        tint = palette.readableInk(palette.rose, containerColor = palette.cardBg)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Buat Token GitHub di Chrome (1-Klik)",
-                        color = palette.dark,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 11.sp
                     )
@@ -468,10 +470,7 @@ fun LoginScreen(
                         }
                     },
                     enabled = !isLoading && tokenInput.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.dark,
-                        contentColor = palette.cream
-                    ),
+                    colors = palette.primaryButtonColors(),
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -622,7 +621,7 @@ fun LoginScreen(
                                         toastController.showSuccess("Konfigurasi OAuth & Sesi tersimpan!")
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                colors = palette.primaryButtonColors(),
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -643,8 +642,11 @@ fun LoginScreen(
                         onNavigate(Screen.Dashboard)
                     },
                     shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, palette.border),
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = palette.palePink),
+                    border = palette.outlinedActionBorder(palette.border),
+                    colors = palette.outlinedActionColors(
+                        desiredContentColor = palette.dark,
+                        containerColor = palette.palePink
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
@@ -652,7 +654,6 @@ fun LoginScreen(
                 ) {
                     Text(
                         text = "⚡ Masuk Mode Demo Workspace (Tanpa Akun)",
-                        color = palette.dark,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 11.sp
                     )

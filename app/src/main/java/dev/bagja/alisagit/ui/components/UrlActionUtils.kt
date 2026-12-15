@@ -23,8 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.*
 
 object GitHubLinkBuilder {
     fun repoUrl(fullName: String, htmlUrl: String? = null): String {
@@ -168,29 +167,31 @@ fun CopyAndOpenUrlButtons(
         OutlinedButton(
             onClick = { copyUrlToClipboard(context, label, url, toastController) },
             shape = RoundedCornerShape(tokens.smallCornerRadius),
-            border = BorderStroke(1.dp, palette.border),
+            colors = palette.outlinedActionColors(),
+            border = palette.outlinedActionBorder(),
             contentPadding = if (compact) PaddingValues(horizontal = 8.dp, vertical = 4.dp) else PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             modifier = Modifier
                 .then(if (compact) Modifier.height(30.dp) else Modifier)
                 .then(if (copyTestTag != null) Modifier.testTag(copyTestTag) else Modifier)
         ) {
-            Icon(Icons.Default.ContentCopy, contentDescription = null, tint = palette.dark, modifier = Modifier.size(13.dp))
+            Icon(Icons.Default.ContentCopy, contentDescription = null, tint = LocalContentColor.current, modifier = Modifier.size(13.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text(copyText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = palette.dark, maxLines = 1, softWrap = false)
+            Text(copyText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
         }
 
         OutlinedButton(
             onClick = { openUrlInBrowser(context, url, toastController) },
             shape = RoundedCornerShape(tokens.smallCornerRadius),
-            border = BorderStroke(1.dp, palette.rose.copy(alpha = 0.5f)),
+            colors = palette.outlinedActionColors(desiredContentColor = palette.rose),
+            border = palette.outlinedActionBorder(desiredColor = palette.rose.copy(alpha = 0.5f)),
             contentPadding = if (compact) PaddingValues(horizontal = 8.dp, vertical = 4.dp) else PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             modifier = Modifier
                 .then(if (compact) Modifier.height(30.dp) else Modifier)
                 .then(if (openTestTag != null) Modifier.testTag(openTestTag) else Modifier)
         ) {
-            Icon(Icons.Default.OpenInNew, contentDescription = null, tint = palette.rose, modifier = Modifier.size(13.dp))
+            Icon(Icons.Default.OpenInNew, contentDescription = null, tint = LocalContentColor.current, modifier = Modifier.size(13.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text(openText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = palette.rose, maxLines = 1, softWrap = false)
+            Text(openText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -250,13 +251,13 @@ fun QuickLinksModalDialog(
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                colors = palette.primaryButtonColors(),
                 shape = RoundedCornerShape(tokens.smallCornerRadius)
             ) {
                 Text("Tutup")
             }
         },
         shape = RoundedCornerShape(tokens.cardCornerRadius),
-        containerColor = palette.cardBg
+        containerColor = palette.opaqueModalBg(0.97f)
     )
 }

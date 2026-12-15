@@ -29,8 +29,7 @@ import androidx.compose.ui.window.DialogProperties
 import dev.bagja.alisagit.data.model.GitHubRepo
 import dev.bagja.alisagit.data.model.RepoContentItem
 import dev.bagja.alisagit.data.model.WorkflowTemplateOptions
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.util.WorkflowTemplateGenerator
 import dev.bagja.alisagit.viewmodel.AppStateViewModel
 import kotlinx.coroutines.delay
@@ -180,14 +179,16 @@ fun RunWorkflowDialog(
         onDismissRequest = { if (!isExecuting) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        ModalToastOverlay()
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.88f)
                 .testTag("run_workflow_dialog"),
             shape = RoundedCornerShape(tokens.cardCornerRadius + 4.dp),
-            color = palette.cream,
-            border = BorderStroke(1.dp, palette.border)
+            color = palette.opaqueModalBg(0.97f),
+            border = BorderStroke(1.dp, palette.modalBorderColor()),
+            shadowElevation = 12.dp
         ) {
             Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                 Row(
@@ -327,7 +328,7 @@ fun RunWorkflowDialog(
                                         }
                                     },
                                     enabled = !isExecuting,
-                                    colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                    colors = palette.primaryButtonColors(),
                                     shape = RoundedCornerShape(tokens.smallCornerRadius)
                                 ) {
                                     Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -379,9 +380,10 @@ fun RunWorkflowDialog(
                                         }
                                         TextButton(
                                             onClick = { showManualEditor = !showManualEditor },
+                                            colors = palette.textActionColors(palette.rose),
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
-                                            Text(if (showManualEditor) "Tutup YAML" else "Edit YAML", fontSize = 11.sp, color = palette.rose)
+                                            Text(if (showManualEditor) "Tutup YAML" else "Edit YAML", fontSize = 11.sp)
                                         }
                                     }
                                 }
@@ -417,6 +419,8 @@ fun RunWorkflowDialog(
                                                     showManualEditor = true
                                                     toastController.showSuccess("workflow_dispatch: ditambahkan ke editor!")
                                                 },
+                                                colors = palette.outlinedActionColors(),
+                                                border = palette.outlinedActionBorder(),
                                                 shape = RoundedCornerShape(10.dp),
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                                 modifier = Modifier
@@ -424,12 +428,14 @@ fun RunWorkflowDialog(
                                                     .height(34.dp)
                                                     .testTag("run_wf_auto_inject_preview_btn")
                                             ) {
-                                                Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = palette.rose, modifier = Modifier.size(14.dp))
+                                                Icon(Icons.Default.AutoFixHigh, contentDescription = null, tint = palette.readableInk(palette.rose), modifier = Modifier.size(14.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Sisipkan ke YAML", fontSize = 10.5.sp, color = palette.dark, maxLines = 1, softWrap = false)
+                                                Text("Sisipkan ke YAML", fontSize = 10.5.sp, maxLines = 1, softWrap = false)
                                             }
                                             OutlinedButton(
                                                 onClick = { showManualEditor = !showManualEditor },
+                                                colors = palette.outlinedActionColors(),
+                                                border = palette.outlinedActionBorder(),
                                                 shape = RoundedCornerShape(10.dp),
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                                 modifier = Modifier
@@ -437,9 +443,9 @@ fun RunWorkflowDialog(
                                                     .height(34.dp)
                                                     .testTag("run_wf_manual_edit_toggle_btn")
                                             ) {
-                                                Icon(Icons.Default.Code, contentDescription = null, tint = palette.dark, modifier = Modifier.size(14.dp))
+                                                Icon(Icons.Default.Code, contentDescription = null, tint = LocalContentColor.current, modifier = Modifier.size(14.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text(if (showManualEditor) "Sembunyikan Editor" else "Edit Kode Manual", fontSize = 10.5.sp, color = palette.dark, maxLines = 1, softWrap = false)
+                                                Text(if (showManualEditor) "Sembunyikan Editor" else "Edit Kode Manual", fontSize = 10.5.sp, maxLines = 1, softWrap = false)
                                             }
                                         }
                                     }
@@ -467,9 +473,10 @@ fun RunWorkflowDialog(
                                                 editedYaml = patched
                                                 toastController.showSuccess("workflow_dispatch: disisipkan!")
                                             },
+                                            colors = palette.textActionColors(palette.rose),
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
-                                            Text("+ workflow_dispatch", fontSize = 10.5.sp, color = palette.rose, fontWeight = FontWeight.Bold)
+                                            Text("+ workflow_dispatch", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -522,6 +529,8 @@ fun RunWorkflowDialog(
                     OutlinedButton(
                         onClick = { if (!isExecuting) onDismiss() },
                         enabled = !isExecuting,
+                        colors = palette.outlinedActionColors(),
+                        border = palette.outlinedActionBorder(enabled = !isExecuting),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         modifier = Modifier.weight(0.8f).height(44.dp)
                     ) {
@@ -537,6 +546,7 @@ fun RunWorkflowDialog(
                             needsCommit -> "Simpan YAML & Run"
                             else -> "Run Workflow"
                         }
+                        val runEnabled = !isExecuting && !isLoadingYaml && !isLoadingList
                         Button(
                             onClick = {
                                 isExecuting = true
@@ -583,8 +593,8 @@ fun RunWorkflowDialog(
                                     )
                                 }
                             },
-                            enabled = !isExecuting && !isLoadingYaml && !isLoadingList,
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                            enabled = runEnabled,
+                            colors = palette.primaryButtonColors(),
                             shape = RoundedCornerShape(tokens.smallCornerRadius),
                             modifier = Modifier
                                 .weight(1.5f)
@@ -592,11 +602,12 @@ fun RunWorkflowDialog(
                                 .testTag("confirm_run_workflow_btn")
                         ) {
                             if (isExecuting) {
-                                Icon(Icons.Default.HourglassBottom, contentDescription = null, tint = palette.cream, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.HourglassBottom, contentDescription = null, tint = LocalContentColor.current, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Memproses (70%)...", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             } else {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                                val iconTint = if (runEnabled) palette.readableInk(palette.accent, containerColor = palette.dark) else LocalContentColor.current
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(buttonText, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }

@@ -28,8 +28,7 @@ import dev.bagja.alisagit.data.model.UserProfile
 import dev.bagja.alisagit.data.repository.GitHubRepository
 import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.navigation.Screen
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.*
 
 private data class SettingsMenuEntry(
     val title: String,
@@ -62,7 +61,14 @@ fun SettingsHubScreen(
 
     BackHandler { onNavigate(Screen.Dashboard) }
 
-    val settingsEntries = remember(networkLogs.size, latestHttpError, commitHistory.size, configState.themeSettings) {
+    val settingsEntries = remember(
+        networkLogs.size,
+        latestHttpError,
+        commitHistory.size,
+        configState.themeSettings,
+        configState.notificationStyleMode,
+        configState.enableFloatingToastEngine
+    ) {
         val activeThemeLabel = if (configState.themeSettings.nexoraEnabled) {
             "Nexora: ${configState.themeSettings.nexoraThemeId}"
         } else {
@@ -75,6 +81,14 @@ fun SettingsHubScreen(
                 icon = Icons.Default.Key,
                 targetScreen = Screen.SettingsCredentials,
                 testTag = "settings_item_credentials"
+            ),
+            SettingsMenuEntry(
+                title = "Notifikasi & Toast Engine",
+                subtitle = "4 gaya toast (${configState.notificationStyleMode.label}), posisi, durasi, haptic & native fallback",
+                icon = Icons.Default.NotificationsActive,
+                targetScreen = Screen.SettingsNotifications,
+                testTag = "settings_item_notifications",
+                badgeText = if (configState.enableFloatingToastEngine) configState.notificationStyleMode.label else "OFF"
             ),
             SettingsMenuEntry(
                 title = "Tema & Tampilan UI",
@@ -240,15 +254,19 @@ fun SettingsHubScreen(
                     }
 
                     if (!entry.badgeText.isNullOrBlank()) {
+                        val badgeBg = if (entry.isAlertBadge) palette.error.copy(alpha = 0.16f) else palette.softRose
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (entry.isAlertBadge) palette.error.copy(alpha = 0.16f) else palette.softRose
+                            color = badgeBg
                         ) {
                             Text(
                                 text = entry.badgeText,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (entry.isAlertBadge) palette.error else palette.rose,
+                                color = palette.readableInk(
+                                    desiredColor = if (entry.isAlertBadge) palette.error else palette.rose,
+                                    containerColor = badgeBg
+                                ),
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 maxLines = 1
                             )
@@ -296,29 +314,29 @@ fun SettingsHubScreen(
             ) {
                 OutlinedButton(
                     onClick = { onNavigate(Screen.Login) },
+                    colors = palette.outlinedActionColors(palette.dark),
                     shape = RoundedCornerShape(tokens.smallCornerRadius),
-                    border = BorderStroke(1.dp, palette.border),
+                    border = palette.outlinedActionBorder(),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .testTag("settings_manage_account_btn")
                 ) {
-                    Icon(Icons.Default.ManageAccounts, contentDescription = null, modifier = Modifier.size(18.dp), tint = palette.dark)
+                    Icon(Icons.Default.ManageAccounts, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (currentUser != null) "Kelola Akun" else "Login GitHub",
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.dark
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
 
                 if (currentUser != null) {
                     Button(
                         onClick = { showLogoutConfirm = true },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.error.copy(alpha = 0.16f),
-                            contentColor = palette.error
+                        colors = palette.outlinedActionColors(
+                            desiredContentColor = palette.error,
+                            containerColor = palette.error.copy(alpha = 0.16f)
                         ),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         modifier = Modifier

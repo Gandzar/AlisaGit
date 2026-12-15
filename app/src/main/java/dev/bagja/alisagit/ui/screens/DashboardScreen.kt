@@ -226,10 +226,7 @@ fun DashboardScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     Button(
                         onClick = { onNavigate(Screen.Upload) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.rose,
-                            contentColor = palette.cream
-                        ),
+                        colors = palette.roseButtonColors(),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -301,6 +298,8 @@ fun DashboardScreen(
                 OutlinedButton(
                     onClick = { onNavigate(Screen.Login) },
                     shape = RoundedCornerShape(16.dp),
+                    border = palette.outlinedActionBorder(palette.border),
+                    colors = palette.outlinedActionColors(desiredContentColor = palette.rose),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -309,7 +308,7 @@ fun DashboardScreen(
                     Text(
                         text = "Switch",
                         fontSize = 11.sp,
-                        color = palette.rose
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -441,10 +440,7 @@ fun DashboardScreen(
 
                 Button(
                     onClick = { onNavigate(Screen.Upload) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.dark,
-                        contentColor = palette.cream
-                    ),
+                    colors = palette.primaryButtonColors(),
                     shape = RoundedCornerShape(20.dp),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                     modifier = Modifier
@@ -498,14 +494,16 @@ fun DashboardScreen(
                         showDuplicateDialog = true
                     },
                     shape = RoundedCornerShape(tokens.smallCornerRadius),
+                    border = palette.outlinedActionBorder(palette.border),
+                    colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier
                         .height(34.dp)
                         .testTag("dashboard_duplicate_repo_btn")
                 ) {
-                    Icon(Icons.Default.FileCopy, contentDescription = null, tint = palette.rose, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Default.FileCopy, contentDescription = null, tint = palette.readableInk(palette.rose), modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Gandakan Repo", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = palette.dark, maxLines = 1, softWrap = false)
+                    Text("Gandakan Repo", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
 
                 IconButton(
@@ -808,15 +806,16 @@ fun DashboardScreen(
                             OutlinedButton(
                                 onClick = { copyUrlToClipboard(context, "URL Clone HTTPS", cloneHttps, toastController) },
                                 shape = RoundedCornerShape(tokens.smallCornerRadius),
-                                border = BorderStroke(1.dp, palette.border),
+                                border = palette.outlinedActionBorder(palette.border),
+                                colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 modifier = Modifier
                                     .height(30.dp)
                                     .testTag("dashboard_copy_clone_url_${repo.id}")
                             ) {
-                                Icon(Icons.Default.Terminal, contentDescription = null, tint = palette.dark, modifier = Modifier.size(13.dp))
+                                Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(13.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Salin Clone .git", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = palette.dark, maxLines = 1, softWrap = false)
+                                Text("Salin Clone .git", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                             }
                         }
                     }

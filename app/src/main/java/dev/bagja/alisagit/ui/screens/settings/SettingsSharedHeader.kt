@@ -23,10 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.bagja.alisagit.ui.components.ThinHighlightText
 import dev.bagja.alisagit.ui.navigation.Screen
-import dev.bagja.alisagit.ui.theme.KruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
-import dev.bagja.alisagit.ui.theme.parseHexColorOrNull
+import dev.bagja.alisagit.ui.theme.*
 
 internal fun routeToScreen(route: String?): Screen? = when (route) {
     Screen.Home.route -> Screen.Home
@@ -40,6 +37,7 @@ internal fun routeToScreen(route: String?): Screen? = when (route) {
     Screen.Appearance.route -> Screen.Appearance
     Screen.SettingsHub.route, "debug_panel" -> Screen.SettingsHub
     Screen.SettingsCredentials.route -> Screen.SettingsCredentials
+    Screen.SettingsNotifications.route -> Screen.SettingsNotifications
     Screen.SettingsAppearance.route -> Screen.SettingsAppearance
     Screen.SettingsNetworkLogs.route -> Screen.SettingsNetworkLogs
     Screen.SettingsDatabase.route -> Screen.SettingsDatabase
@@ -233,6 +231,8 @@ fun HexColorPickerRow(
             )
             OutlinedButton(
                 onClick = { onApply(hexValue) },
+                colors = palette.outlinedActionColors(palette.dark),
+                border = palette.outlinedActionBorder(),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.minimumInteractiveComponentSize(),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)

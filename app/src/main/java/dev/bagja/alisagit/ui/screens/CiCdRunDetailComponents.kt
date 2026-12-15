@@ -137,10 +137,12 @@ internal fun CiCdRunCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (onCancel != null) {
+                        val errColor = palette.readableInk(MaterialTheme.colorScheme.error)
                         OutlinedButton(
                             onClick = onCancel,
                             enabled = !isCancelling,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
+                            colors = palette.outlinedActionColors(desiredContentColor = MaterialTheme.colorScheme.error),
+                            border = palette.outlinedActionBorder(MaterialTheme.colorScheme.error, enabled = !isCancelling),
                             shape = RoundedCornerShape(tokens.smallCornerRadius),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier
@@ -148,13 +150,13 @@ internal fun CiCdRunCard(
                                 .testTag("cancel_run_btn_${run.id}")
                         ) {
                             if (isCancelling) {
-                                Icon(Icons.Default.HourglassBottom, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(13.dp))
+                                Icon(Icons.Default.HourglassBottom, contentDescription = null, tint = if (!isCancelling) errColor else LocalContentColor.current, modifier = Modifier.size(13.dp))
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Text("Membatalkan...", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                                Text("Membatalkan...", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                             } else {
-                                Icon(Icons.Default.StopCircle, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Default.StopCircle, contentDescription = null, tint = errColor, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Text("Cancel Workflow", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                                Text("Cancel Workflow", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -163,20 +165,23 @@ internal fun CiCdRunCard(
                         OutlinedButton(
                             onClick = onRerun,
                             enabled = !isRerunning,
+                            colors = palette.outlinedActionColors(),
+                            border = palette.outlinedActionBorder(enabled = !isRerunning),
                             shape = RoundedCornerShape(tokens.smallCornerRadius),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier
                                 .height(32.dp)
                                 .testTag("rerun_run_btn_${run.id}")
                         ) {
+                            val iconTint = if (!isRerunning) palette.readableInk(palette.rose) else LocalContentColor.current
                             if (isRerunning) {
-                                Icon(Icons.Default.HourglassBottom, contentDescription = null, tint = palette.rose, modifier = Modifier.size(13.dp))
+                                Icon(Icons.Default.HourglassBottom, contentDescription = null, tint = iconTint, modifier = Modifier.size(13.dp))
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Text("Memicu...", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = palette.dark)
+                                Text("Memicu...", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                             } else {
-                                Icon(Icons.Default.Replay, contentDescription = null, tint = palette.rose, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Default.Replay, contentDescription = null, tint = iconTint, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Text("Re-run", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = palette.dark)
+                                Text("Re-run", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -185,15 +190,17 @@ internal fun CiCdRunCard(
                         Spacer(modifier = Modifier.width(6.dp))
                         OutlinedButton(
                             onClick = onMakeRelease,
+                            colors = palette.outlinedActionColors(),
+                            border = palette.outlinedActionBorder(),
                             shape = RoundedCornerShape(tokens.smallCornerRadius),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier
                                 .height(32.dp)
                                 .testTag("make_release_from_run_${run.id}")
                         ) {
-                            Icon(Icons.Default.NewReleases, contentDescription = null, tint = Color(0xFF16A34A), modifier = Modifier.size(14.dp))
+                            Icon(Icons.Default.NewReleases, contentDescription = null, tint = palette.readableInk(Color(0xFF16A34A)), modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("Jadikan Release (Auto-APK)", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = palette.dark)
+                            Text("Jadikan Release (Auto-APK)", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -340,19 +347,24 @@ internal fun QuickReleaseFromRunDialog(
                     )
                 },
                 enabled = !isPublishing && tagName.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                colors = palette.primaryButtonColors(),
                 modifier = Modifier.testTag("publish_quick_release_btn")
             ) {
                 Text(if (isPublishing) "Publikasi ($progressPercent%)..." else "Publikasikan Release")
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = { if (!isPublishing) onDismiss() }, enabled = !isPublishing) {
+            OutlinedButton(
+                onClick = { if (!isPublishing) onDismiss() },
+                enabled = !isPublishing,
+                colors = palette.outlinedActionColors(),
+                border = palette.outlinedActionBorder(enabled = !isPublishing)
+            ) {
                 Text("Batal")
             }
         },
         shape = RoundedCornerShape(tokens.cardCornerRadius),
-        containerColor = palette.cardBg
+        containerColor = palette.opaqueModalBg(0.97f)
     )
 }
 
@@ -413,14 +425,16 @@ internal fun CiCdRunDetailDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        ModalToastOverlay()
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.96f)
                 .fillMaxHeight(0.90f)
                 .testTag("cicd_run_detail_dialog"),
             shape = RoundedCornerShape(tokens.cardCornerRadius + 4.dp),
-            color = palette.cream,
-            border = BorderStroke(1.dp, palette.border)
+            color = palette.opaqueModalBg(0.97f),
+            border = BorderStroke(1.dp, palette.modalBorderColor()),
+            shadowElevation = 12.dp
         ) {
             Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                 // Header
@@ -470,7 +484,8 @@ internal fun CiCdRunDetailDialog(
                                 )
                             },
                             enabled = !isCancellingThis,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                            colors = palette.outlinedActionColors(desiredContentColor = MaterialTheme.colorScheme.error),
+                            border = palette.outlinedActionBorder(MaterialTheme.colorScheme.error, enabled = !isCancellingThis),
                             shape = RoundedCornerShape(tokens.smallCornerRadius),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.height(34.dp).testTag("detail_cancel_run_btn")
@@ -478,15 +493,14 @@ internal fun CiCdRunDetailDialog(
                             Icon(
                                 imageVector = if (isCancellingThis) Icons.Default.HourglassBottom else Icons.Default.StopCircle,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
+                                tint = if (!isCancellingThis) palette.readableInk(MaterialTheme.colorScheme.error) else LocalContentColor.current,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = if (isCancellingThis) "Membatalkan..." else "Cancel Workflow",
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.error
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     } else {
@@ -499,6 +513,8 @@ internal fun CiCdRunDetailDialog(
                                 )
                             },
                             enabled = !isRerunningThis,
+                            colors = palette.outlinedActionColors(),
+                            border = palette.outlinedActionBorder(enabled = !isRerunningThis),
                             shape = RoundedCornerShape(tokens.smallCornerRadius),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.height(34.dp).testTag("detail_rerun_run_btn")
@@ -506,27 +522,26 @@ internal fun CiCdRunDetailDialog(
                             Icon(
                                 imageVector = if (isRerunningThis) Icons.Default.HourglassBottom else Icons.Default.Replay,
                                 contentDescription = null,
-                                tint = palette.rose,
+                                tint = if (!isRerunningThis) palette.readableInk(palette.rose) else LocalContentColor.current,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = if (isRerunningThis) "Memicu..." else "Re-run (Commit Sama)",
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.dark
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
 
                     Button(
                         onClick = onOpenRunLatest,
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                        colors = palette.primaryButtonColors(),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp).testTag("detail_run_latest_btn")
                     ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = palette.readableInk(palette.accent, containerColor = palette.dark), modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Run Commit Terbaru", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
@@ -619,7 +634,7 @@ internal fun CiCdRunDetailDialog(
                                                         appViewModel.loadCiCdJobLog(job.id) { toastController.showError(it) }
                                                         detailTab = 1
                                                     },
-                                                    colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream),
+                                                    colors = palette.primaryButtonColors(),
                                                     shape = RoundedCornerShape(tokens.smallCornerRadius),
                                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                                     modifier = Modifier.height(34.dp)
@@ -788,10 +803,7 @@ internal fun CiCdRunDetailDialog(
                                                         )
                                                     },
                                                     enabled = !art.expired && !anyBusy,
-                                                    colors = ButtonDefaults.buttonColors(
-                                                        containerColor = palette.dark,
-                                                        contentColor = palette.cream
-                                                    ),
+                                                    colors = palette.primaryButtonColors(),
                                                     shape = RoundedCornerShape(tokens.smallCornerRadius),
                                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                                     modifier = Modifier
@@ -831,6 +843,8 @@ internal fun CiCdRunDetailDialog(
                                                         )
                                                     },
                                                     enabled = !art.expired && !anyBusy,
+                                                    colors = palette.outlinedActionColors(),
+                                                    border = palette.outlinedActionBorder(enabled = !art.expired && !anyBusy),
                                                     shape = RoundedCornerShape(tokens.smallCornerRadius),
                                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                                                     modifier = Modifier
@@ -839,11 +853,11 @@ internal fun CiCdRunDetailDialog(
                                                         .testTag("artifact_raw_zip_btn_${art.id}")
                                                 ) {
                                                     if (isDownloadingRaw) {
-                                                        Text("Unduh ${state.operationProgress.percent}%", fontSize = 10.sp, color = palette.rose, maxLines = 1, softWrap = false)
+                                                        Text("Unduh ${state.operationProgress.percent}%", fontSize = 10.sp, maxLines = 1, softWrap = false)
                                                     } else {
-                                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.dark)
+                                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp))
                                                         Spacer(modifier = Modifier.width(4.dp))
-                                                        Text("Unduh ZIP (Utuh)", fontSize = 10.sp, color = palette.dark, maxLines = 1, softWrap = false)
+                                                        Text("Unduh ZIP (Utuh)", fontSize = 10.sp, maxLines = 1, softWrap = false)
                                                     }
                                                 }
                                             }
@@ -1034,13 +1048,13 @@ internal fun CiCdRunDetailDialog(
             confirmButton = {
                 Button(
                     onClick = { previewTextFile = null },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.dark, contentColor = palette.cream)
+                    colors = palette.primaryButtonColors()
                 ) {
                     Text("Tutup")
                 }
             },
             shape = RoundedCornerShape(tokens.cardCornerRadius),
-            containerColor = palette.cardBg
+            containerColor = palette.opaqueModalBg(0.97f)
         )
     }
 }

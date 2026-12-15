@@ -31,8 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import dev.bagja.alisagit.data.database.AppConfigEntity
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.*
 
 @Composable
 fun <T> SearchableDropdownDialog(
@@ -79,11 +78,13 @@ fun <T> SearchableDropdownDialog(
     val canShowSyncControls = enableRepoSyncQuickCustomize && configState != null && onUpdateConfig != null
 
     Dialog(onDismissRequest = onDismiss) {
+        ModalToastOverlay()
         Surface(
             shape = RoundedCornerShape(tokens.cardCornerRadius),
-            color = palette.cardBg,
-            border = BorderStroke(1.dp, palette.border),
-            tonalElevation = 6.dp,
+            color = palette.opaqueModalBg(0.97f),
+            border = BorderStroke(1.dp, palette.modalBorderColor()),
+            tonalElevation = 8.dp,
+            shadowElevation = 12.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = if (showSyncCustomize) 600.dp else 490.dp)
@@ -474,10 +475,7 @@ fun ListSearchAndFilterBar(
                                 softWrap = false
                             )
                         },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = palette.dark,
-                            selectedLabelColor = palette.cream
-                        ),
+                        colors = palette.filterChipColors(selectedContainer = palette.dark),
                         shape = RoundedCornerShape(tokens.smallCornerRadius)
                     )
                 }

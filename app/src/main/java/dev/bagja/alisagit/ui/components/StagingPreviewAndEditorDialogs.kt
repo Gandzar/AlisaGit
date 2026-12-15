@@ -35,8 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import dev.bagja.alisagit.data.model.FileEntry
-import dev.bagja.alisagit.ui.theme.KruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
+import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.util.ZipExtractor
 import kotlinx.coroutines.delay
 import java.io.File
@@ -346,7 +345,7 @@ fun StagedFileInspectDialog(
                             toastController.showError("Gagal membuka dengan aplikasi luar: ${e.localizedMessage}")
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.dark)
+                    colors = palette.accentButtonColors()
                 ) {
                     Icon(Icons.Default.OpenInNew, null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -354,7 +353,7 @@ fun StagedFileInspectDialog(
                 }
                 Button(
                     onClick = onExportClick,
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.dark)
+                    colors = palette.primaryButtonColors()
                 ) {
                     Icon(Icons.Default.SaveAlt, null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -363,7 +362,7 @@ fun StagedFileInspectDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Tutup") }
+            TextButton(onClick = onDismiss, colors = palette.textActionColors(palette.dark)) { Text("Tutup") }
         },
         shape = RoundedCornerShape(20.dp)
     )
@@ -458,11 +457,14 @@ fun StagedImagePreviewDialog(
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (zoomScale > 1f) {
-                    TextButton(onClick = { zoomScale = 1f; panOffset = Offset.Zero }) {
+                    TextButton(
+                        onClick = { zoomScale = 1f; panOffset = Offset.Zero },
+                        colors = palette.textActionColors(palette.rose)
+                    ) {
                         Text("Reset Zoom")
                     }
                 }
-                Button(onClick = onDismiss) { Text("Tutup") }
+                Button(onClick = onDismiss, colors = palette.primaryButtonColors()) { Text("Tutup") }
             }
         },
         shape = RoundedCornerShape(20.dp)
@@ -590,10 +592,13 @@ fun StagedMediaPlayerDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                runCatching { if (mediaPlayer.isPlaying) mediaPlayer.stop(); mediaPlayer.release() }
-                onDismiss()
-            }) { Text("Tutup") }
+            Button(
+                onClick = {
+                    runCatching { if (mediaPlayer.isPlaying) mediaPlayer.stop(); mediaPlayer.release() }
+                    onDismiss()
+                },
+                colors = palette.primaryButtonColors()
+            ) { Text("Tutup") }
         },
         shape = RoundedCornerShape(20.dp)
     )

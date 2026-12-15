@@ -2,6 +2,9 @@ package dev.bagja.alisagit.util
 
 import dev.bagja.alisagit.data.database.AppConfigEntity
 import dev.bagja.alisagit.data.model.AppConfigBackupPayload
+import dev.bagja.alisagit.data.model.NotificationDurationMode
+import dev.bagja.alisagit.data.model.NotificationPosition
+import dev.bagja.alisagit.data.model.NotificationStyleMode
 import dev.bagja.alisagit.data.model.RepoWebhookEntity
 import com.google.gson.GsonBuilder
 
@@ -55,6 +58,15 @@ object ConfigBackupManager {
             enableInlineUploadFileManager = config.enableInlineUploadFileManager,
             enableAboutMenuShortcut = config.enableAboutMenuShortcut,
             showAboutBaseInspirationCard = config.showAboutBaseInspirationCard,
+            notificationStyleMode = config.notificationStyleMode.name,
+            notificationPosition = config.notificationPosition.name,
+            notificationDurationMode = config.notificationDurationMode.name,
+            enableFloatingToastEngine = config.enableFloatingToastEngine,
+            enableToastHaptic = config.enableToastHaptic,
+            enableParallelNativeToast = config.enableParallelNativeToast,
+            enableBackgroundCriticalNativeToast = config.enableBackgroundCriticalNativeToast,
+            enableToastDetailedInfo = config.enableToastDetailedInfo,
+            enableHttpErrorFloatingToast = config.enableHttpErrorFloatingToast,
             themeSettings = config.themeSettings,
             webhooks = webhooks
         )
@@ -73,6 +85,9 @@ object ConfigBackupManager {
                 defaultBranch = parsed.defaultBranch.ifBlank { "main" },
                 repoAutoRefreshCooldownSec = parsed.repoAutoRefreshCooldownSec.coerceIn(0, 120),
                 refreshLoadPercent = parsed.refreshLoadPercent.coerceIn(1, 100),
+                notificationStyleMode = NotificationStyleMode.fromNameOrId(parsed.notificationStyleMode).name,
+                notificationPosition = NotificationPosition.fromNameOrId(parsed.notificationPosition).name,
+                notificationDurationMode = NotificationDurationMode.fromNameOrId(parsed.notificationDurationMode).name,
                 themeSettings = ts.copy(
                     fontScale = ts.fontScale.coerceIn(0.8f, 1.4f),
                     cornerRadiusDp = ts.cornerRadiusDp.coerceIn(6, 30),
@@ -130,6 +145,15 @@ object ConfigBackupManager {
             enableInlineUploadFileManager = backup.enableInlineUploadFileManager,
             enableAboutMenuShortcut = backup.enableAboutMenuShortcut,
             showAboutBaseInspirationCard = backup.showAboutBaseInspirationCard,
+            notificationStyleMode = NotificationStyleMode.fromNameOrId(backup.notificationStyleMode),
+            notificationPosition = NotificationPosition.fromNameOrId(backup.notificationPosition),
+            notificationDurationMode = NotificationDurationMode.fromNameOrId(backup.notificationDurationMode),
+            enableFloatingToastEngine = backup.enableFloatingToastEngine,
+            enableToastHaptic = backup.enableToastHaptic,
+            enableParallelNativeToast = backup.enableParallelNativeToast,
+            enableBackgroundCriticalNativeToast = backup.enableBackgroundCriticalNativeToast,
+            enableToastDetailedInfo = backup.enableToastDetailedInfo,
+            enableHttpErrorFloatingToast = backup.enableHttpErrorFloatingToast,
             themeSettings = backup.themeSettings
         )
     }

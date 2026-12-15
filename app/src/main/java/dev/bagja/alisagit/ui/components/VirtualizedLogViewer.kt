@@ -32,8 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.bagja.alisagit.data.database.AppConfigEntity
 import dev.bagja.alisagit.data.model.DownloadRecord
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.util.FastLogProcessor
 import dev.bagja.alisagit.util.IndexedLogDocument
 import dev.bagja.alisagit.util.IndexedLogLine
@@ -211,7 +210,7 @@ fun VirtualizedLogViewer(
                         }
                     },
                     enabled = !isLoading && !isIndexing && !isExportingTxt && rawLog.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.rose, contentColor = palette.cream),
+                    colors = palette.roseButtonColors(),
                     shape = RoundedCornerShape(tokens.smallCornerRadius),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
@@ -253,6 +252,7 @@ fun VirtualizedLogViewer(
                         errorFocusSummaryMode = true
                     },
                     label = { Text("Ringkasan Error (${indexedDoc.errorFocusLines.size})", fontSize = 10.5.sp) },
+                    colors = palette.filterChipColors(selectedContainer = palette.rose),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("log_mode_summary_chip")
@@ -266,6 +266,7 @@ fun VirtualizedLogViewer(
                     if (errorOnlyFilter) errorFocusSummaryMode = false
                 },
                 label = { Text("Error Saja (${indexedDoc.errorCount})", fontSize = 10.5.sp) },
+                colors = palette.filterChipColors(selectedContainer = palette.rose),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .testTag("log_mode_errors_chip")
@@ -278,6 +279,7 @@ fun VirtualizedLogViewer(
                     errorFocusSummaryMode = false
                 },
                 label = { Text("Full Log (${indexedDoc.totalLines})", fontSize = 10.5.sp) },
+                colors = palette.filterChipColors(selectedContainer = palette.rose),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .testTag("log_mode_full_chip")
@@ -287,6 +289,7 @@ fun VirtualizedLogViewer(
                 selected = wrapLines,
                 onClick = { wrapLines = !wrapLines },
                 label = { Text("Wrap: ${if (wrapLines) "ON" else "OFF"}", fontSize = 10.5.sp) },
+                colors = palette.filterChipColors(selectedContainer = palette.rose),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .testTag("log_wrap_toggle_chip")
@@ -331,13 +334,20 @@ fun VirtualizedLogViewer(
                             )
                         }
                         if (errorFocusSummaryMode && indexedDoc.totalLines > indexedDoc.errorFocusLines.size) {
+                            val summaryCardBg = if (indexedDoc.errorCount > 0) Color(0xFF2B171B) else palette.cardBg
                             OutlinedButton(
                                 onClick = {
                                     errorOnlyFilter = false
                                     errorFocusSummaryMode = false
                                 },
+                                colors = palette.outlinedActionColors(
+                                    desiredContentColor = if (indexedDoc.errorCount > 0) Color(0xFFFCA5A5) else palette.rose,
+                                    containerColor = summaryCardBg
+                                ),
                                 shape = RoundedCornerShape(tokens.smallCornerRadius),
-                                border = BorderStroke(1.dp, palette.rose),
+                                border = palette.outlinedActionBorder(
+                                    if (indexedDoc.errorCount > 0) Color(0xFFFCA5A5).copy(alpha = 0.65f) else palette.rose
+                                ),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier
                                     .heightIn(min = 36.dp)
@@ -346,8 +356,7 @@ fun VirtualizedLogViewer(
                                 Text(
                                     text = "Muat Log Lengkap (${indexedDoc.totalLines})",
                                     fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.rose
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
@@ -371,6 +380,10 @@ fun VirtualizedLogViewer(
                                             errorOnlyFilter = false
                                         }
                                     },
+                                    colors = palette.assistChipColors(
+                                        desiredLabel = if (indexedDoc.errorCount > 0) Color(0xFFFCA5A5) else palette.dark,
+                                        containerColor = if (indexedDoc.errorCount > 0) Color(0xFF3F1D24) else palette.cardBg
+                                    ),
                                     label = {
                                         Text(
                                             text = "L${cluster.lineNumber}: ${cluster.headline.take(30)}",
@@ -618,13 +631,15 @@ fun VirtualizedLogViewer(
             dismissButton = {
                 OutlinedButton(
                     onClick = { showDownloadConfirmDialog = false },
+                    colors = palette.outlinedActionColors(palette.dark),
+                    border = palette.outlinedActionBorder(),
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Text("Batal")
                 }
             },
             shape = RoundedCornerShape(tokens.cardCornerRadius),
-            containerColor = palette.cardBg,
+            containerColor = palette.opaqueModalBg(0.97f),
             modifier = Modifier.testTag("log_txt_download_confirm_dialog")
         )
     }

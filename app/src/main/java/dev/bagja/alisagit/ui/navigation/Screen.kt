@@ -14,6 +14,7 @@ sealed class Screen(val route: String) {
     // Nested Settings Hub + Full-Screen Sub-Pages & About
     data object SettingsHub : Screen("settings_hub")
     data object SettingsCredentials : Screen("settings_credentials")
+    data object SettingsNotifications : Screen("settings_notifications")
     data object SettingsAppearance : Screen("settings_appearance")
     data object SettingsNetworkLogs : Screen("settings_network_logs")
     data object SettingsDatabase : Screen("settings_database")

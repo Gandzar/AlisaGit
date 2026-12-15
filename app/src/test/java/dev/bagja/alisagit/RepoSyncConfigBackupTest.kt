@@ -1,6 +1,9 @@
 package dev.bagja.alisagit
 
 import dev.bagja.alisagit.data.database.AppConfigEntity
+import dev.bagja.alisagit.data.model.NotificationDurationMode
+import dev.bagja.alisagit.data.model.NotificationPosition
+import dev.bagja.alisagit.data.model.NotificationStyleMode
 import dev.bagja.alisagit.util.ConfigBackupManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -127,5 +130,44 @@ class RepoSyncConfigBackupTest {
         assertFalse(merged.enableInlineUploadFileManager)
         assertFalse(merged.enableAboutMenuShortcut)
         assertFalse(merged.showAboutBaseInspirationCard)
+    }
+
+    @Test
+    fun exportAndMergePreservesNotificationToastEnginePreferences() {
+        val original = AppConfigEntity(
+            notificationStyleMode = NotificationStyleMode.LIQUID,
+            notificationPosition = NotificationPosition.BOTTOM,
+            notificationDurationMode = NotificationDurationMode.LONG_6000,
+            enableFloatingToastEngine = false,
+            enableToastHaptic = false,
+            enableParallelNativeToast = true,
+            enableBackgroundCriticalNativeToast = false,
+            enableToastDetailedInfo = false,
+            enableHttpErrorFloatingToast = false
+        )
+
+        val json = ConfigBackupManager.exportToJson(original, emptyList())
+        val parsed = ConfigBackupManager.parseBackupJson(json).getOrThrow()
+
+        assertEquals(NotificationStyleMode.LIQUID.name, parsed.notificationStyleMode)
+        assertEquals(NotificationPosition.BOTTOM.name, parsed.notificationPosition)
+        assertEquals(NotificationDurationMode.LONG_6000.name, parsed.notificationDurationMode)
+        assertFalse(parsed.enableFloatingToastEngine)
+        assertFalse(parsed.enableToastHaptic)
+        assertTrue(parsed.enableParallelNativeToast)
+        assertFalse(parsed.enableBackgroundCriticalNativeToast)
+        assertFalse(parsed.enableToastDetailedInfo)
+        assertFalse(parsed.enableHttpErrorFloatingToast)
+
+        val merged = ConfigBackupManager.mergeBackupIntoConfig(AppConfigEntity(), parsed)
+        assertEquals(NotificationStyleMode.LIQUID, merged.notificationStyleMode)
+        assertEquals(NotificationPosition.BOTTOM, merged.notificationPosition)
+        assertEquals(NotificationDurationMode.LONG_6000, merged.notificationDurationMode)
+        assertFalse(merged.enableFloatingToastEngine)
+        assertFalse(merged.enableToastHaptic)
+        assertTrue(merged.enableParallelNativeToast)
+        assertFalse(merged.enableBackgroundCriticalNativeToast)
+        assertFalse(merged.enableToastDetailedInfo)
+        assertFalse(merged.enableHttpErrorFloatingToast)
     }
 }

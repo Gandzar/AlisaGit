@@ -21,8 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.bagja.alisagit.data.database.AppConfigEntity
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.*
 
 @Composable
 fun RepoSyncCheckboxRow(
@@ -125,7 +124,8 @@ fun RepoSyncCooldownChips(
                     },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = palette.rose,
-                        selectedLabelColor = palette.cream
+                        selectedLabelColor = palette.contrastOn(palette.rose),
+                        labelColor = palette.readableInk(palette.dark)
                     ),
                     shape = RoundedCornerShape(tokens.smallCornerRadius),
                     modifier = Modifier
@@ -240,13 +240,15 @@ fun RepoSyncQuickPanel(
                 if (onSyncNow != null) {
                     OutlinedButton(
                         onClick = onSyncNow,
+                        colors = palette.outlinedActionColors(),
+                        border = palette.outlinedActionBorder(),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .testTag("sync_all_tabs_now_btn")
                     ) {
-                        Icon(Icons.Default.Sync, contentDescription = null, tint = palette.rose, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Sync, contentDescription = null, tint = palette.readableInk(palette.rose), modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Samakan Tab", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
@@ -255,7 +257,7 @@ fun RepoSyncQuickPanel(
                     Button(
                         onClick = onForceRefreshAll,
                         enabled = !isRefreshing,
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.rose, contentColor = palette.cream),
+                        colors = palette.roseButtonColors(),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         modifier = Modifier
                             .weight(1f)

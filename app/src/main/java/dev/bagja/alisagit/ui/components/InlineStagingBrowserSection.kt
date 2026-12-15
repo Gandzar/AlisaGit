@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.sp
 import dev.bagja.alisagit.StagingFilesActivity
 import dev.bagja.alisagit.data.database.AppConfigEntity
 import dev.bagja.alisagit.data.model.FileEntry
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
+import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.util.RepoTreeUtils
 import dev.bagja.alisagit.util.StagingOperationsHelper
 import dev.bagja.alisagit.util.ZipExtractor
@@ -245,9 +245,10 @@ fun InlineStagingBrowserSection(
                         appViewModel.clearAllStagedEntries()
                         toastController.showSuccess("Staging dibersihkan")
                     },
+                    colors = palette.textActionColors(MaterialTheme.colorScheme.error),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Text("Reset", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                    Text("Reset", fontSize = 11.sp)
                 }
             }
 
@@ -262,7 +263,7 @@ fun InlineStagingBrowserSection(
                 if (appConfig.enableWrapToFolderAction && rootLooseCount > 0) {
                     Button(
                         onClick = { showWrapDialog = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.rose, contentColor = palette.cream),
+                        colors = palette.roseButtonColors(),
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
@@ -277,28 +278,32 @@ fun InlineStagingBrowserSection(
 
                 OutlinedButton(
                     onClick = { showNewFileDialog = true },
+                    colors = palette.outlinedActionColors(),
+                    border = palette.outlinedActionBorder(),
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("inline_new_file_btn")
                 ) {
-                    Icon(Icons.Default.NoteAdd, contentDescription = null, tint = palette.rose, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.NoteAdd, contentDescription = null, tint = palette.readableInk(palette.rose), modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("+ Berkas", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.dark, maxLines = 1)
+                    Text("+ Berkas", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
 
                 OutlinedButton(
                     onClick = { showNewFolderDialog = true },
+                    colors = palette.outlinedActionColors(),
+                    border = palette.outlinedActionBorder(),
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("inline_new_folder_btn")
                 ) {
-                    Icon(Icons.Default.CreateNewFolder, contentDescription = null, tint = palette.rose, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.CreateNewFolder, contentDescription = null, tint = palette.readableInk(palette.rose), modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("+ Folder", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.dark, maxLines = 1)
+                    Text("+ Folder", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
 
                 OutlinedButton(
@@ -309,15 +314,17 @@ fun InlineStagingBrowserSection(
                         }
                         context.startActivity(intent)
                     },
+                    colors = palette.outlinedActionColors(),
+                    border = palette.outlinedActionBorder(),
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("open_staging_file_manager_btn")
                 ) {
-                    Icon(Icons.Default.OpenInNew, contentDescription = null, tint = palette.dark, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.OpenInNew, contentDescription = null, tint = LocalContentColor.current, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Layar Penuh ⚡", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = palette.dark, maxLines = 1)
+                    Text("Layar Penuh ⚡", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
 
@@ -327,28 +334,37 @@ fun InlineStagingBrowserSection(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val viewModeChipColors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = palette.dark,
+                    selectedLabelColor = palette.contrastOn(palette.dark),
+                    labelColor = palette.readableInk(palette.dark)
+                )
                 FilterChip(
                     selected = inlineViewMode == "DIR",
                     onClick = { inlineViewMode = "DIR" },
+                    colors = viewModeChipColors,
                     label = { Text("Per Folder", fontSize = 10.5.sp) }
                 )
                 FilterChip(
                     selected = inlineViewMode == "ALL",
                     onClick = { inlineViewMode = "ALL" },
+                    colors = viewModeChipColors,
                     label = { Text("Semua (${entries.size})", fontSize = 10.5.sp) }
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 TextButton(
                     onClick = { appViewModel.setAllStagedSelected(true) },
+                    colors = palette.textActionColors(palette.rose),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Text("Pilih Semua", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = palette.rose)
+                    Text("Pilih Semua", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                 }
                 TextButton(
                     onClick = { appViewModel.setAllStagedSelected(false) },
+                    colors = palette.textActionColors(palette.textMuted),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Text("Lepas", fontSize = 10.5.sp, color = palette.textMuted)
+                    Text("Lepas", fontSize = 10.5.sp)
                 }
             }
 
@@ -384,14 +400,14 @@ fun InlineStagingBrowserSection(
                 ) {
                     TextButton(
                         onClick = { currentPath = "" },
+                        colors = palette.textActionColors(if (currentPath.isBlank()) palette.rose else palette.dark),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                         modifier = Modifier.height(30.dp)
                     ) {
                         Text(
                             text = "root",
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (currentPath.isBlank()) palette.rose else palette.dark
+                            fontWeight = FontWeight.Bold
                         )
                     }
                     var accum = ""
@@ -401,14 +417,14 @@ fun InlineStagingBrowserSection(
                         Text("/", fontSize = 11.sp, color = palette.textMuted)
                         TextButton(
                             onClick = { currentPath = target },
+                            colors = palette.textActionColors(if (currentPath == target) palette.rose else palette.dark),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                             modifier = Modifier.height(30.dp)
                         ) {
                             Text(
                                 text = seg,
                                 fontSize = 11.sp,
-                                fontWeight = if (currentPath == target) FontWeight.Bold else FontWeight.Normal,
-                                color = if (currentPath == target) palette.rose else palette.dark
+                                fontWeight = if (currentPath == target) FontWeight.Bold else FontWeight.Normal
                             )
                         }
                     }
@@ -592,13 +608,13 @@ fun InlineStagingBrowserSection(
                 if (visibleFiles.size > displayedFiles.size) {
                     TextButton(
                         onClick = { showAllInlineFiles = true },
+                        colors = palette.textActionColors(palette.rose),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = "Tampilkan semua (${visibleFiles.size - displayedFiles.size} file lainnya)...",
                             fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.rose
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }

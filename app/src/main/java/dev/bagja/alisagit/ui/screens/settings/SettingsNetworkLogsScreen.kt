@@ -26,8 +26,7 @@ import dev.bagja.alisagit.data.database.NetworkLogRecord
 import dev.bagja.alisagit.data.repository.GitHubRepository
 import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.navigation.Screen
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.util.HttpErrorAdvisor
 import dev.bagja.alisagit.util.NetworkLogDescriber
 import kotlinx.coroutines.launch
@@ -118,9 +117,10 @@ fun SettingsNetworkLogsScreen(
                         }
                     },
                     enabled = !isTestingPing,
+                    colors = palette.textActionColors(palette.rose),
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
-                    Text("Ping", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.rose)
+                    Text("Ping", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 TextButton(
                     onClick = {
@@ -129,11 +129,12 @@ fun SettingsNetworkLogsScreen(
                             toastController.showSuccess("Log dibersihkan")
                         }
                     },
+                    colors = palette.textActionColors(palette.textMuted),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("clear_network_logs_btn")
                 ) {
-                    Text("Bersihkan", fontSize = 12.sp, color = palette.textMuted)
+                    Text("Bersihkan", fontSize = 12.sp)
                 }
             }
         )
@@ -143,7 +144,10 @@ fun SettingsNetworkLogsScreen(
             contentPadding = PaddingValues(horizontal = if (tokens.isCompact) 14.dp else 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (configState.enableLogErrorAdvisor && latestHttpError != null) {
+            if (configState.enableLogErrorAdvisor &&
+                latestHttpError != null &&
+                !(configState.enableFloatingToastEngine && configState.enableHttpErrorFloatingToast)
+            ) {
                 item(key = "error_advisor_banner") {
                     val errLog = latestHttpError!!
                     val advice = remember(errLog) { HttpErrorAdvisor.explain(errLog) }
@@ -180,7 +184,7 @@ fun SettingsNetworkLogsScreen(
                                             repository.dbHelper.dismissLatestHttpError()
                                             onNavigate(targetScreen)
                                         },
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                        colors = palette.errorButtonColors(),
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.heightIn(min = 40.dp)
                                     ) {
@@ -189,6 +193,11 @@ fun SettingsNetworkLogsScreen(
                                 }
                                 OutlinedButton(
                                     onClick = { selectedLogForAdvice = errLog },
+                                    colors = palette.outlinedActionColors(
+                                        desiredContentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
+                                    ),
+                                    border = palette.outlinedActionBorder(MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.heightIn(min = 40.dp)
                                 ) {
@@ -270,16 +279,17 @@ fun SettingsNetworkLogsScreen(
                             modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.Top
                         ) {
+                            val methodBadgeBg = if (isSuccess) palette.rose else MaterialTheme.colorScheme.error
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (isSuccess) palette.rose else MaterialTheme.colorScheme.error,
+                                color = methodBadgeBg,
                                 modifier = Modifier.padding(top = 2.dp)
                             ) {
                                 Text(
                                     text = log.method,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = palette.cream,
+                                    color = palette.contrastOn(methodBadgeBg),
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                 )
                             }
@@ -407,26 +417,29 @@ fun SettingsNetworkLogsScreen(
                             selectedLogForAdvice = null
                             onNavigate(targetScreen)
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.rose, contentColor = palette.cream)
+                        colors = palette.roseButtonColors()
                     ) {
                         Text(advice.quickActionLabel)
                     }
                 } else {
                     Button(
                         onClick = { selectedLogForAdvice = null },
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.rose, contentColor = palette.cream)
+                        colors = palette.roseButtonColors()
                     ) {
                         Text("Mengerti")
                     }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { selectedLogForAdvice = null }) {
-                    Text("Tutup", color = palette.rose)
+                TextButton(
+                    onClick = { selectedLogForAdvice = null },
+                    colors = palette.textActionColors(palette.rose)
+                ) {
+                    Text("Tutup")
                 }
             },
             shape = RoundedCornerShape(20.dp),
-            containerColor = palette.cardBg
+            containerColor = palette.opaqueModalBg(0.97f)
         )
     }
 }

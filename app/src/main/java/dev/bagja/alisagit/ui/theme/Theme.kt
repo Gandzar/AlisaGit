@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
@@ -53,7 +54,32 @@ data class KruzenPalette(
     val success: Color = BrandSuccess,
     val error: Color = BrandError,
     val isDark: Boolean = false
-)
+) {
+    /**
+     * Theme-compliant ~97% opaque surface for dialogs, dropdowns ("Pilih Repositori"), and sheets.
+     * Preserves custom/light/dark/glass/Nexora theme colors while eliminating underlying text bleed-through.
+     */
+    fun opaqueModalBg(alpha: Float = 0.97f): Color {
+        val opaqueBase = cream.copy(alpha = 1f)
+        val opaqueCard = cardBg.compositeOver(opaqueBase)
+        val stabilized = if (isDark) {
+            lerp(opaqueCard, opaqueBase, 0.14f)
+        } else {
+            lerp(opaqueCard, Color.White, 0.08f)
+        }
+        return stabilized.copy(alpha = alpha.coerceIn(0.95f, 1.0f))
+    }
+
+    fun modalBorderColor(): Color {
+        val opaqueCard = cardBg.compositeOver(cream.copy(alpha = 1f))
+        val resolvedBorder = border.compositeOver(opaqueCard)
+        return if (isDark) {
+            lerp(resolvedBorder, Color.White.copy(alpha = 0.24f), 0.35f)
+        } else {
+            lerp(resolvedBorder, dark.copy(alpha = 0.22f), 0.25f)
+        }
+    }
+}
 
 data class KruzenUiTokens(
     val themeMode: ThemeMode = ThemeMode.TONAL_DARK,
@@ -360,48 +386,40 @@ fun KruzenGlassBackdrop(
     }
 }
 
-private fun scaledTypography(scale: Float, textColor: Color, mutedColor: Color): Typography {
+private fun scaledTypography(scale: Float): Typography {
     val s = scale.coerceIn(0.8f, 1.4f)
     return Typography(
         headlineLarge = Typography.headlineLarge.copy(
             fontSize = Typography.headlineLarge.fontSize * s,
-            lineHeight = Typography.headlineLarge.lineHeight * s,
-            color = textColor
+            lineHeight = Typography.headlineLarge.lineHeight * s
         ),
         headlineMedium = Typography.headlineMedium.copy(
             fontSize = Typography.headlineMedium.fontSize * s,
-            lineHeight = Typography.headlineMedium.lineHeight * s,
-            color = textColor
+            lineHeight = Typography.headlineMedium.lineHeight * s
         ),
         headlineSmall = Typography.headlineSmall.copy(
             fontSize = Typography.headlineSmall.fontSize * s,
-            lineHeight = Typography.headlineSmall.lineHeight * s,
-            color = textColor
+            lineHeight = Typography.headlineSmall.lineHeight * s
         ),
         titleLarge = Typography.titleLarge.copy(
             fontSize = Typography.titleLarge.fontSize * s,
-            lineHeight = Typography.titleLarge.lineHeight * s,
-            color = textColor
+            lineHeight = Typography.titleLarge.lineHeight * s
         ),
         titleMedium = Typography.titleMedium.copy(
             fontSize = Typography.titleMedium.fontSize * s,
-            lineHeight = Typography.titleMedium.lineHeight * s,
-            color = textColor
+            lineHeight = Typography.titleMedium.lineHeight * s
         ),
         bodyLarge = Typography.bodyLarge.copy(
             fontSize = Typography.bodyLarge.fontSize * s,
-            lineHeight = Typography.bodyLarge.lineHeight * s,
-            color = textColor
+            lineHeight = Typography.bodyLarge.lineHeight * s
         ),
         bodyMedium = Typography.bodyMedium.copy(
             fontSize = Typography.bodyMedium.fontSize * s,
-            lineHeight = Typography.bodyMedium.lineHeight * s,
-            color = mutedColor
+            lineHeight = Typography.bodyMedium.lineHeight * s
         ),
         bodySmall = Typography.bodySmall.copy(
             fontSize = Typography.bodySmall.fontSize * s,
-            lineHeight = Typography.bodySmall.lineHeight * s,
-            color = mutedColor
+            lineHeight = Typography.bodySmall.lineHeight * s
         ),
         labelLarge = Typography.labelLarge.copy(
             fontSize = Typography.labelLarge.fontSize * s,
@@ -449,20 +467,26 @@ fun XIYUUploaderTheme(
             isNexoraActive = useNexora
         )
 
+        val backing = palette.surfaceBacking()
         val colorScheme = if (useNexora) {
             val container = lerp(palette.accent, nx.palette.surface, if (palette.isDark) 0.78f else 0.86f)
-            val onPrimary = if (palette.isDark) Color(0xFF101018) else Color.White
+            val onPrimary = palette.contrastOn(palette.accent, backingSurface = backing)
+            val onSecondary = palette.contrastOn(palette.rose, backingSurface = backing)
+            val onError = KruzenContrast.bestForeground(palette.error, backingSurface = backing)
             if (palette.isDark) {
                 darkColorScheme(
                     primary = palette.accent,
                     onPrimary = onPrimary,
                     primaryContainer = container,
-                    onPrimaryContainer = palette.textDark,
+                    onPrimaryContainer = palette.contrastOn(container, preferredInk = palette.textDark, backingSurface = backing),
                     secondary = palette.rose,
-                    onSecondary = onPrimary,
+                    onSecondary = onSecondary,
                     secondaryContainer = palette.softRose,
-                    onSecondaryContainer = palette.textDark,
+                    onSecondaryContainer = palette.contrastOn(palette.softRose, preferredInk = palette.textDark, backingSurface = backing),
                     tertiary = palette.accent,
+                    onTertiary = onPrimary,
+                    error = palette.error,
+                    onError = onError,
                     background = palette.cream,
                     onBackground = palette.textDark,
                     surface = nx.palette.surface,
@@ -477,12 +501,15 @@ fun XIYUUploaderTheme(
                     primary = palette.accent,
                     onPrimary = onPrimary,
                     primaryContainer = container,
-                    onPrimaryContainer = palette.textDark,
+                    onPrimaryContainer = palette.contrastOn(container, preferredInk = palette.textDark, backingSurface = backing),
                     secondary = palette.rose,
-                    onSecondary = onPrimary,
+                    onSecondary = onSecondary,
                     secondaryContainer = palette.softRose,
-                    onSecondaryContainer = palette.textDark,
+                    onSecondaryContainer = palette.contrastOn(palette.softRose, preferredInk = palette.textDark, backingSurface = backing),
                     tertiary = palette.accent,
+                    onTertiary = onPrimary,
+                    error = palette.error,
+                    onError = onError,
                     background = palette.cream,
                     onBackground = palette.textDark,
                     surface = nx.palette.surface,
@@ -494,16 +521,21 @@ fun XIYUUploaderTheme(
                 )
             }
         } else if (palette.isDark) {
+            val onPrimary = palette.contrastOn(palette.rose, backingSurface = backing)
+            val onError = KruzenContrast.bestForeground(palette.error, backingSurface = backing)
             darkColorScheme(
                 primary = palette.rose,
-                onPrimary = Color(0xFF0F1117),
+                onPrimary = onPrimary,
                 primaryContainer = palette.palePink,
-                onPrimaryContainer = palette.textDark,
+                onPrimaryContainer = palette.contrastOn(palette.palePink, preferredInk = palette.textDark, backingSurface = backing),
                 secondary = palette.rose,
-                onSecondary = Color(0xFF0F1117),
+                onSecondary = onPrimary,
                 secondaryContainer = palette.softRose,
-                onSecondaryContainer = palette.textDark,
+                onSecondaryContainer = palette.contrastOn(palette.softRose, preferredInk = palette.textDark, backingSurface = backing),
                 tertiary = palette.accent,
+                onTertiary = palette.contrastOn(palette.accent, backingSurface = backing),
+                error = palette.error,
+                onError = onError,
                 background = palette.cream,
                 onBackground = palette.textDark,
                 surface = palette.cardBg,
@@ -513,16 +545,22 @@ fun XIYUUploaderTheme(
                 outline = palette.border
             )
         } else {
+            val onPrimary = palette.contrastOn(palette.dark, backingSurface = backing)
+            val onSecondary = palette.contrastOn(palette.rose, backingSurface = backing)
+            val onError = KruzenContrast.bestForeground(palette.error, backingSurface = backing)
             lightColorScheme(
                 primary = palette.dark,
-                onPrimary = palette.cream,
+                onPrimary = onPrimary,
                 primaryContainer = palette.palePink,
-                onPrimaryContainer = palette.dark,
+                onPrimaryContainer = palette.contrastOn(palette.palePink, preferredInk = palette.dark, backingSurface = backing),
                 secondary = palette.rose,
-                onSecondary = palette.cream,
+                onSecondary = onSecondary,
                 secondaryContainer = palette.softRose,
-                onSecondaryContainer = palette.dark,
+                onSecondaryContainer = palette.contrastOn(palette.softRose, preferredInk = palette.dark, backingSurface = backing),
                 tertiary = palette.accent,
+                onTertiary = palette.contrastOn(palette.accent, backingSurface = backing),
+                error = palette.error,
+                onError = onError,
                 background = palette.cream,
                 onBackground = palette.textDark,
                 surface = palette.cardBg,
@@ -567,7 +605,7 @@ fun XIYUUploaderTheme(
         ) {
             MaterialTheme(
                 colorScheme = colorScheme,
-                typography = scaledTypography(themeSettings.fontScale, palette.textDark, palette.textMuted),
+                typography = scaledTypography(themeSettings.fontScale),
                 shapes = shapes,
                 content = content
             )

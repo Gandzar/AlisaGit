@@ -35,10 +35,10 @@ import androidx.compose.ui.unit.sp
 import dev.bagja.alisagit.BuildConfig
 import dev.bagja.alisagit.R
 import dev.bagja.alisagit.data.database.AppConfigEntity
+import dev.bagja.alisagit.ui.components.AboutFeaturesCatalogCard
 import dev.bagja.alisagit.ui.components.AttributionFooter
 import dev.bagja.alisagit.ui.components.LocalToastController
-import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
-import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
+import dev.bagja.alisagit.ui.theme.*
 
 @Composable
 fun AboutScreen(
@@ -203,7 +203,7 @@ fun AboutScreen(
                                     text = "G",
                                     fontSize = 26.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = palette.cream
+                                    color = palette.contrastOn(palette.rose)
                                 )
                             }
 
@@ -358,6 +358,9 @@ fun AboutScreen(
                     }
                 }
             }
+
+            // CARD 2.5 — Fitur Aplikasi & Contoh Penggunaan
+            AboutFeaturesCatalogCard()
 
             // CARD 3 — Base & Inspirasi Proyek Card (Customisable via Checkbox)
             if (appConfig.showAboutBaseInspirationCard) {

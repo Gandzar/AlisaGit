@@ -73,15 +73,34 @@ fun PrimaryButton(
     tonal: Boolean = false,
 ) {
     val t = Nx.tokens
-    val bg = if (tonal) t.accent.copy(alpha = 0.16f) else t.accent
-    val fg = if (tonal) t.accent else Color.White
+    val active = enabled && !loading
+    val baseBg = if (tonal) t.accent.copy(alpha = 0.22f) else t.accent
+    val bg = if (active) {
+        baseBg
+    } else {
+        dev.bagja.alisagit.ui.theme.KruzenContrast.disabledContainerColor(baseBg, t.palette.surface)
+    }
+    val fg = if (active) {
+        if (tonal) {
+            dev.bagja.alisagit.ui.theme.KruzenContrast.readableAccentInk(t.accent, t.palette.surface)
+        } else {
+            dev.bagja.alisagit.ui.theme.KruzenContrast.bestForeground(t.accent, backingSurface = t.palette.surface)
+        }
+    } else {
+        val enabledFg = if (tonal) {
+            dev.bagja.alisagit.ui.theme.KruzenContrast.readableAccentInk(t.accent, t.palette.surface)
+        } else {
+            dev.bagja.alisagit.ui.theme.KruzenContrast.bestForeground(t.accent, backingSurface = t.palette.surface)
+        }
+        dev.bagja.alisagit.ui.theme.KruzenContrast.disabledContentColor(bg, enabledFg, t.palette.surface)
+    }
     Box(
         modifier
             .fillMaxWidth()
             .height(52.dp)
             .clip(CircleShape)
-            .background(if (enabled && !loading) bg else bg.copy(alpha = 0.45f))
-            .pressable(enabled = enabled && !loading, onClick = onClick),
+            .background(bg)
+            .pressable(enabled = active, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (loading) {
