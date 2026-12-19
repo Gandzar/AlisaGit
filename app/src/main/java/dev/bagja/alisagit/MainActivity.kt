@@ -607,7 +607,24 @@ class MainActivity : ComponentActivity() {
                                     currentScreen = Screen.Login
                                 },
                                 onDismiss = { showMenuSheet = false },
-                                enableAboutMenuShortcut = appConfig.enableAboutMenuShortcut
+                                enableAboutMenuShortcut = appConfig.enableAboutMenuShortcut,
+                                isFullScreen = isFullScreen,
+                                isLandscape = isLandscape,
+                                fsShowAllTabsPortrait = appConfig.fsShowAllTabsPortrait,
+                                fsShowAllTabsLandscape = appConfig.fsShowAllTabsLandscape,
+                                fsVisibleTabKeys = appConfig.fsVisibleTabKeys,
+                                onUpdateFullScreenTabPrefs = { allPortrait, allLandscape, keys ->
+                                    lifecycleScope.launch {
+                                        val latest = repository.dbHelper.configState.value
+                                        repository.dbHelper.saveConfig(
+                                            latest.copy(
+                                                fsShowAllTabsPortrait = allPortrait,
+                                                fsShowAllTabsLandscape = allLandscape,
+                                                fsVisibleTabsCsv = keys.joinToString(",")
+                                            )
+                                        )
+                                    }
+                                }
                             )
                         }
 

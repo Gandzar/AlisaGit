@@ -251,14 +251,14 @@ fun WorkflowReleaseScreen(
                             fontWeight = FontWeight.Bold,
                             color = palette.dark
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            ThinHighlightText("CI/CD, Release APK, Branch & Actions Secrets")
-                            if (state.isAutoPolling) {
-                                ThinHighlightBadge("Polling 5s", badgeColor = Color(0xFFF59E0B))
-                            }
+                        ThinHighlightText("CI/CD, Release APK, Branch & Actions Secrets")
+                        if (state.isAutoPolling) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            ThinHighlightBadge(
+                                text = "Polling 5s",
+                                badgeColor = Color(0xFFF59E0B),
+                                modifier = Modifier.testTag("workflows_polling_badge")
+                            )
                         }
                     }
 

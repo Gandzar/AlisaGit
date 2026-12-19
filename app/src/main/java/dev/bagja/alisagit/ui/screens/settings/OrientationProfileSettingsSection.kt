@@ -40,6 +40,7 @@ import dev.bagja.alisagit.data.model.NavBarPosition
 import dev.bagja.alisagit.data.model.OrientationLayoutProfile
 import dev.bagja.alisagit.data.model.UiDensity
 import dev.bagja.alisagit.data.model.WorkspacePanelType
+import dev.bagja.alisagit.ui.components.FULLSCREEN_MENU_TAB_OPTIONS
 import dev.bagja.alisagit.ui.components.ThinHighlightText
 import dev.bagja.alisagit.ui.theme.LocalKruzenPalette
 import dev.bagja.alisagit.ui.theme.LocalKruzenUiTokens
@@ -58,7 +59,11 @@ fun OrientationProfileSettingsSection(
     enableHamburgerLongPressFullscreen: Boolean = true,
     hideSystemBarsInFullscreen: Boolean = true,
     enableFullscreenDynamicNotification: Boolean = true,
-    onUpdateFullScreenOptions: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> }
+    onUpdateFullScreenOptions: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    fsShowAllTabsPortrait: Boolean = true,
+    fsShowAllTabsLandscape: Boolean = true,
+    fsVisibleTabKeys: Set<String> = FULLSCREEN_MENU_TAB_OPTIONS.map { it.first }.toSet(),
+    onUpdateFullScreenTabPrefs: (Boolean, Boolean, Set<String>) -> Unit = { _, _, _ -> }
 ) {
     val palette = LocalKruzenPalette.current
     val tokens = LocalKruzenUiTokens.current
@@ -257,6 +262,38 @@ fun OrientationProfileSettingsSection(
             },
             testTag = "cb_fs_dynamic_notif"
         )
+
+        ProfileCheckboxRow(
+            label = "Tampilkan semua tab di menu Full-Screen (Portrait)",
+            checked = fsShowAllTabsPortrait,
+            onCheckedChange = {
+                onUpdateFullScreenTabPrefs(it, fsShowAllTabsLandscape, fsVisibleTabKeys)
+            },
+            testTag = "cb_fs_all_tabs_portrait"
+        )
+        ProfileCheckboxRow(
+            label = "Tampilkan semua tab di menu Full-Screen (Landscape)",
+            checked = fsShowAllTabsLandscape,
+            onCheckedChange = {
+                onUpdateFullScreenTabPrefs(fsShowAllTabsPortrait, it, fsVisibleTabKeys)
+            },
+            testTag = "cb_fs_all_tabs_landscape"
+        )
+
+        Text("Pilih Tab Menu Full-Screen (Saat \"Tampilkan semua\" dimatikan)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.textMuted)
+        FULLSCREEN_MENU_TAB_OPTIONS.forEach { (key, label) ->
+            val checked = key in fsVisibleTabKeys
+            ProfileCheckboxRow(
+                label = label,
+                checked = checked,
+                onCheckedChange = { isChecked ->
+                    val next = fsVisibleTabKeys.toMutableSet()
+                    if (isChecked) next.add(key) else if (next.size > 1) next.remove(key)
+                    onUpdateFullScreenTabPrefs(fsShowAllTabsPortrait, fsShowAllTabsLandscape, next)
+                },
+                testTag = "cb_fs_tab_$key"
+            )
+        }
 
         Text("Batas Maksimal Recent Tabs", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.dark)
         Row(

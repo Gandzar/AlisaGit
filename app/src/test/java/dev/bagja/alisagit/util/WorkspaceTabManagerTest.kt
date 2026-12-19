@@ -143,5 +143,11 @@ class WorkspaceTabManagerTest {
         assertTrue(cfg.enableHamburgerLongPressFullscreen)
         assertTrue(cfg.hideSystemBarsInFullscreen)
         assertTrue(cfg.enableFullscreenDynamicNotification)
+        assertTrue(cfg.fsShowAllTabsPortrait)
+        assertTrue(cfg.fsShowAllTabsLandscape)
+        assertTrue("cicd" in cfg.fsVisibleTabKeys)
+        assertTrue("files" in cfg.fsVisibleTabKeys)
+        assertTrue("upload" in cfg.fsVisibleTabKeys)
+        assertEquals(9, cfg.fsVisibleTabKeys.size)
     }
 }

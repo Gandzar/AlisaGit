@@ -128,12 +128,7 @@ fun CiCdMonitorScreen(
                         fontSize = 20.sp,
                         color = palette.dark
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ThinHighlightText("Error highlight Gradle · Ekstrak APK & Release")
-                        if (state.isAutoPolling) {
-                            ThinHighlightBadge("Polling 5s", badgeColor = Color(0xFFF59E0B))
-                        }
-                    }
+                    ThinHighlightText("Error highlight Gradle · Ekstrak APK & Release")
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -240,17 +235,19 @@ fun CiCdMonitorScreen(
                 )
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Button(
                         onClick = { showRunWorkflowDialog = true },
                         enabled = selectedRepo != null,
                         colors = palette.primaryButtonColors(),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
-                            .weight(1.15f)
                             .height(42.dp)
                             .testTag("cicd_run_workflow_btn")
                     ) {
@@ -259,15 +256,22 @@ fun CiCdMonitorScreen(
                         Text("Run Workflow", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
 
+                    if (state.isAutoPolling) {
+                        ThinHighlightBadge(
+                            text = "Polling 5s",
+                            badgeColor = Color(0xFFF59E0B),
+                            modifier = Modifier.testTag("cicd_polling_badge")
+                        )
+                    }
+
                     OutlinedButton(
                         onClick = { showGenerateWorkflowDialog = true },
                         enabled = selectedRepo != null,
                         border = palette.outlinedActionBorder(palette.border, enabled = selectedRepo != null),
                         colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
-                            .weight(1f)
                             .height(42.dp)
                             .testTag("generate_workflow_btn")
                     ) {
@@ -291,9 +295,8 @@ fun CiCdMonitorScreen(
                         border = palette.outlinedActionBorder(palette.border, enabled = selectedRepo != null),
                         colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
-                            .weight(0.85f)
                             .height(42.dp)
                             .testTag("cicd_secrets_shortcut_btn")
                     ) {

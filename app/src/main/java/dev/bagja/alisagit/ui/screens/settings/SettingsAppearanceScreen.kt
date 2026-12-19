@@ -478,6 +478,18 @@ fun SettingsAppearanceScreen(
                             enableFullscreenDynamicNotification = dynamicNotif
                         )
                     }
+                },
+                fsShowAllTabsPortrait = configState.fsShowAllTabsPortrait,
+                fsShowAllTabsLandscape = configState.fsShowAllTabsLandscape,
+                fsVisibleTabKeys = configState.fsVisibleTabKeys,
+                onUpdateFullScreenTabPrefs = { allPortrait, allLandscape, keys ->
+                    updateConfigImmediate {
+                        it.copy(
+                            fsShowAllTabsPortrait = allPortrait,
+                            fsShowAllTabsLandscape = allLandscape,
+                            fsVisibleTabsCsv = keys.joinToString(",")
+                        )
+                    }
                 }
             )
         }

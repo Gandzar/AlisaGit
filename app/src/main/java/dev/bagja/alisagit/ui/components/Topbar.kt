@@ -442,12 +442,25 @@ fun AlisaGitBottomNavBar(
 }
 
 private data class MenuActionItem(
+    val key: String,
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
     val screen: Screen,
     val testTag: String,
     val badgeText: String? = null
+)
+
+val FULLSCREEN_MENU_TAB_OPTIONS: List<Pair<String, String>> = listOf(
+    "home" to "Home / Beranda",
+    "dashboard" to "Dashboard & Repo Manager",
+    "upload" to "Atomic Batch Uploader",
+    "files" to "Files CRUD Editor",
+    "workflows" to "Workflows & Releases",
+    "cicd" to "CI/CD Workflows Monitor",
+    "downloads" to "Downloads Manager",
+    "settings" to "Pengaturan & Control Center",
+    "about" to "Tentang Aplikasi"
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -463,17 +476,26 @@ fun VerticalActionMenuSheet(
     onNavigate: (Screen) -> Unit,
     onLogoutConfirmed: () -> Unit,
     onDismiss: () -> Unit,
-    enableAboutMenuShortcut: Boolean = true
+    enableAboutMenuShortcut: Boolean = true,
+    isFullScreen: Boolean = false,
+    isLandscape: Boolean = false,
+    fsShowAllTabsPortrait: Boolean = true,
+    fsShowAllTabsLandscape: Boolean = true,
+    fsVisibleTabKeys: Set<String> = FULLSCREEN_MENU_TAB_OPTIONS.map { it.first }.toSet(),
+    onUpdateFullScreenTabPrefs: ((Boolean, Boolean, Set<String>) -> Unit)? = null
 ) {
     val palette = LocalKruzenPalette.current
     val tokens = LocalKruzenUiTokens.current
     var showThemePopup by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+    var showFsTabsEditor by remember { mutableStateOf(false) }
 
-    val menuItems = remember(downloadsCount, enableAboutMenuShortcut) {
+    val showAllForOrientation = if (isLandscape) fsShowAllTabsLandscape else fsShowAllTabsPortrait
+    val allMenuItems = remember(downloadsCount, enableAboutMenuShortcut) {
         buildList {
             add(
                 MenuActionItem(
+                    key = "dashboard",
                     title = "Dashboard & Repo Manager",
                     subtitle = "Kelola repositori & ringkasan akun",
                     icon = Icons.Default.SpaceDashboard,
@@ -483,6 +505,7 @@ fun VerticalActionMenuSheet(
             )
             add(
                 MenuActionItem(
+                    key = "upload",
                     title = "Atomic Batch Uploader",
                     subtitle = "Unggah ZIP/folder dengan single-tree commit",
                     icon = Icons.Default.CloudUpload,
@@ -492,6 +515,7 @@ fun VerticalActionMenuSheet(
             )
             add(
                 MenuActionItem(
+                    key = "files",
                     title = "Files CRUD Editor",
                     subtitle = "Tambah, edit, hapus file langsung di GitHub",
                     icon = Icons.Default.Folder,
@@ -501,6 +525,7 @@ fun VerticalActionMenuSheet(
             )
             add(
                 MenuActionItem(
+                    key = "workflows",
                     title = "Workflows & Releases",
                     subtitle = "Actions YAML, build APK & binary releases",
                     icon = Icons.Default.PlayCircle,
@@ -510,6 +535,7 @@ fun VerticalActionMenuSheet(
             )
             add(
                 MenuActionItem(
+                    key = "cicd",
                     title = "CI/CD Workflows Monitor",
                     subtitle = "Pantau status & log GitHub Actions",
                     icon = Icons.Default.MonitorHeart,
@@ -519,6 +545,7 @@ fun VerticalActionMenuSheet(
             )
             add(
                 MenuActionItem(
+                    key = "downloads",
                     title = "Downloads Manager",
                     subtitle = "Riwayat & antrean unduhan",
                     icon = Icons.Default.Download,
@@ -529,6 +556,7 @@ fun VerticalActionMenuSheet(
             )
             add(
                 MenuActionItem(
+                    key = "settings",
                     title = "Pengaturan & Control Center",
                     subtitle = "Kredensial, tema, log API, SQLite & info sistem",
                     icon = Icons.Default.Tune,
@@ -539,6 +567,7 @@ fun VerticalActionMenuSheet(
             if (enableAboutMenuShortcut) {
                 add(
                     MenuActionItem(
+                        key = "about",
                         title = "Tentang Aplikasi",
                         subtitle = "Kreator Gandzar, identitas AlisaGit & Base XIYU",
                         icon = Icons.Default.AutoAwesome,
@@ -549,6 +578,14 @@ fun VerticalActionMenuSheet(
             }
         }
     }
+    val menuItems = remember(allMenuItems, isFullScreen, showAllForOrientation, fsVisibleTabKeys) {
+        if (!isFullScreen || showAllForOrientation) {
+            allMenuItems
+        } else {
+            allMenuItems.filter { it.key in fsVisibleTabKeys }
+        }
+    }
+    val showHomeShortcut = !isFullScreen || showAllForOrientation || ("home" in fsVisibleTabKeys)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -610,16 +647,18 @@ fun VerticalActionMenuSheet(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        IconButton(
-                            onClick = {
-                                onDismiss()
-                                onNavigate(Screen.Home)
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("menu_home_shortcut_btn")
-                        ) {
-                            Icon(Icons.Default.Home, contentDescription = "Beranda", tint = palette.dark)
+                        if (showHomeShortcut) {
+                            IconButton(
+                                onClick = {
+                                    onDismiss()
+                                    onNavigate(Screen.Home)
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("menu_home_shortcut_btn")
+                            ) {
+                                Icon(Icons.Default.Home, contentDescription = "Beranda", tint = palette.dark)
+                            }
                         }
                         IconButton(
                             onClick = { showThemePopup = true },
@@ -628,6 +667,129 @@ fun VerticalActionMenuSheet(
                                 .testTag("topbar_theme_shortcut_btn")
                         ) {
                             Icon(Icons.Default.Palette, contentDescription = "Pintasan Tema", tint = palette.rose)
+                        }
+                    }
+                }
+            }
+
+            if (isFullScreen && onUpdateFullScreenTabPrefs != null) {
+                Surface(
+                    shape = RoundedCornerShape(tokens.smallCornerRadius),
+                    color = palette.cardBg,
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clickable { showFsTabsEditor = !showFsTabsEditor },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Checklist,
+                                    contentDescription = null,
+                                    tint = palette.rose,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Tab Menu Full-Screen (Portrait & Landscape)",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.dark
+                                )
+                            }
+                            Icon(
+                                imageVector = if (showFsTabsEditor) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = palette.textMuted
+                            )
+                        }
+
+                        if (showFsTabsEditor) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clickable {
+                                        onUpdateFullScreenTabPrefs(
+                                            !fsShowAllTabsPortrait,
+                                            fsShowAllTabsLandscape,
+                                            fsVisibleTabKeys
+                                        )
+                                    },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = fsShowAllTabsPortrait,
+                                    onCheckedChange = {
+                                        onUpdateFullScreenTabPrefs(it, fsShowAllTabsLandscape, fsVisibleTabKeys)
+                                    },
+                                    colors = CheckboxDefaults.colors(checkedColor = palette.rose, checkmarkColor = palette.cream)
+                                )
+                                Text("Tampilkan semua tab (Portrait)", fontSize = 11.5.sp, color = palette.dark)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clickable {
+                                        onUpdateFullScreenTabPrefs(
+                                            fsShowAllTabsPortrait,
+                                            !fsShowAllTabsLandscape,
+                                            fsVisibleTabKeys
+                                        )
+                                    },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = fsShowAllTabsLandscape,
+                                    onCheckedChange = {
+                                        onUpdateFullScreenTabPrefs(fsShowAllTabsPortrait, it, fsVisibleTabKeys)
+                                    },
+                                    colors = CheckboxDefaults.colors(checkedColor = palette.rose, checkmarkColor = palette.cream)
+                                )
+                                Text("Tampilkan semua tab (Landscape)", fontSize = 11.5.sp, color = palette.dark)
+                            }
+                            HorizontalDivider(color = palette.border, modifier = Modifier.padding(vertical = 2.dp))
+                            FULLSCREEN_MENU_TAB_OPTIONS.forEach { (key, label) ->
+                                val isChecked = key in fsVisibleTabKeys
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .clickable {
+                                            val next = fsVisibleTabKeys.toMutableSet()
+                                            if (isChecked) {
+                                                if (next.size > 1) next.remove(key)
+                                            } else next.add(key)
+                                            onUpdateFullScreenTabPrefs(fsShowAllTabsPortrait, fsShowAllTabsLandscape, next)
+                                        },
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = { checked ->
+                                            val next = fsVisibleTabKeys.toMutableSet()
+                                            if (checked) next.add(key) else if (next.size > 1) next.remove(key)
+                                            onUpdateFullScreenTabPrefs(fsShowAllTabsPortrait, fsShowAllTabsLandscape, next)
+                                        },
+                                        colors = CheckboxDefaults.colors(checkedColor = palette.rose, checkmarkColor = palette.cream)
+                                    )
+                                    Text(label, fontSize = 11.5.sp, color = palette.dark)
+                                }
+                            }
                         }
                     }
                 }
