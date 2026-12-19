@@ -10,7 +10,9 @@ import dev.bagja.alisagit.data.database.AppDatabaseHelper
 import dev.bagja.alisagit.data.database.CommitRecord
 import dev.bagja.alisagit.data.model.*
 import dev.bagja.alisagit.ui.components.ProgressMath
+import dev.bagja.alisagit.util.DetectedUrlKind
 import dev.bagja.alisagit.util.DeltaMergeUtils
+import dev.bagja.alisagit.util.ExplorerFileActionUtils
 import dev.bagja.alisagit.util.FastLogProcessor
 import dev.bagja.alisagit.util.IncrementalSyncOutcome
 import dev.bagja.alisagit.util.IncrementalSyncResult
@@ -19,6 +21,8 @@ import dev.bagja.alisagit.util.LogTxtDownloadScope
 import dev.bagja.alisagit.util.NotificationHelper
 import dev.bagja.alisagit.util.PublicDownloadsHelper
 import dev.bagja.alisagit.util.SealedBoxCrypto
+import dev.bagja.alisagit.util.UnifiedImportUtils
+import dev.bagja.alisagit.util.UploadBatchItem
 import dev.bagja.alisagit.util.ZipExtractor
 import com.google.gson.Gson
 import java.util.concurrent.ConcurrentHashMap
@@ -900,6 +904,381 @@ jobs:
             commitMessage = "Initialize folder $cleanFolder",
             branch = branch
         )
+    }
+
+    /**
+     * Creates one or multiple (possibly nested) folders in a single atomic Git tree commit
+     * by attaching a single shared empty `.gitkeep` blob to every deduplicated folder path.
+     */
+    suspend fun createFoldersAtomic(
+        owner: String,
+        repo: String,
+        branch: String,
+        folderPaths: List<String>,
+        commitMessage: String? = null,
+        onProgress: (String, Int) -> Unit = { _, _ -> }
+    ): Result<CommitResult> = withContext(Dispatchers.IO) {
+        val cleanFolders = folderPaths
+            .map { ExplorerFileActionUtils.sanitizeRelativePath(it) }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+
+        if (cleanFolders.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Tidak ada path folder yang valid."))
+        }
+
+        val targetBranch = branch.trim().ifEmpty { "main" }
+        val message = commitMessage?.trim().takeIf { !it.isNullOrEmpty() }
+            ?: if (cleanFolders.size == 1) {
+                "Initialize folder ${cleanFolders.first()}"
+            } else {
+                "Create ${cleanFolders.size} folders via AlisaGit"
+            }
+
+        onProgress("Menyiapkan blob .gitkeep untuk ${cleanFolders.size} folder...", 25)
+        val emptyContent = Base64.encodeToString(ByteArray(0), Base64.NO_WRAP)
+        val blobResult = createBlobWithCheckpoint(owner, repo, emptyContent)
+        val emptyBlobSha = blobResult.getOrElse { return@withContext Result.failure(it) }
+
+        val treeItems = cleanFolders.map { folder ->
+            TreeItem(
+                path = "$folder/.gitkeep",
+                mode = "100644",
+                type = "blob",
+                sha = emptyBlobSha
+            )
+        }
+
+        onProgress("Mengirim 1 commit atomic (${cleanFolders.size} folder)...", 72)
+        commitTreeAndPush(
+            owner = owner,
+            repo = repo,
+            branch = targetBranch,
+            message = message,
+            treeItems = treeItems
+        )
+    }
+
+    /**
+     * Uploads multiple files directly into a target folder using a single atomic Git tree commit.
+     * Supports overwriting existing files safely on top of the latest base tree SHA.
+     */
+    suspend fun uploadFilesToFolderAtomic(
+        owner: String,
+        repo: String,
+        branch: String,
+        commitMessage: String,
+        items: List<UploadBatchItem>,
+        onProgress: (String, Int) -> Unit = { _, _ -> }
+    ): Result<CommitResult> = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Tidak ada file untuk diunggah."))
+        }
+
+        val targetBranch = branch.trim().ifEmpty { "main" }
+        val treeItems = ArrayList<TreeItem>(items.size)
+        val total = items.size
+
+        items.forEachIndexed { idx, item ->
+            val pct = ProgressMath.fractionPercent(idx, total, 10, 78)
+            val label = if (item.existingSha != null) "Menimpa ${item.displayName}..." else "Mengunggah ${item.displayName}..."
+            onProgress("$label (${idx + 1}/$total)", pct)
+
+            val blobSha = createBlobWithCheckpoint(owner, repo, item.contentBase64)
+                .getOrElse { return@withContext Result.failure(it) }
+
+            val cleanPath = ExplorerFileActionUtils.sanitizeRelativePath(item.path)
+            treeItems.add(
+                TreeItem(
+                    path = cleanPath,
+                    mode = "100644",
+                    type = "blob",
+                    sha = blobSha
+                )
+            )
+        }
+
+        val finalMessage = commitMessage.trim().ifEmpty {
+            if (items.size == 1) {
+                if (items.first().existingSha != null) {
+                    "Overwrite ${items.first().path} via AlisaGit"
+                } else {
+                    "Upload ${items.first().path} via AlisaGit"
+                }
+            } else {
+                "Upload ${items.size} files via AlisaGit"
+            }
+        }
+
+        onProgress("Melakukan commit atomic (${items.size} file)...", 86)
+        commitTreeAndPush(
+            owner = owner,
+            repo = repo,
+            branch = targetBranch,
+            message = finalMessage,
+            treeItems = treeItems
+        )
+    }
+
+    data class DownloadedUrlArtifact(
+        val url: String,
+        val fileName: String,
+        val stagingFile: File,
+        val sizeBytes: Long,
+        val contentType: String?,
+        val detectedKind: DetectedUrlKind
+    )
+
+    class UrlFetchException(
+        message: String,
+        val suggestedRawUrl: String? = null
+    ) : Exception(message)
+
+    /**
+     * Streams a remote URL (media, raw code/text, document, binary, or archive) into staging disk
+     * with automatic extension/header detection and helpful raw-link hints on blocked/HTML responses.
+     */
+    suspend fun fetchUrlToStagingFile(
+        url: String,
+        stagingDir: File,
+        useAuthTokenIfGitHubApi: Boolean = true,
+        onProgress: (String, Int, String?) -> Unit = { _, _, _ -> }
+    ): Result<DownloadedUrlArtifact> = withContext(Dispatchers.IO) {
+        val cleanUrl = url.trim()
+        val rawHint = UnifiedImportUtils.suggestRawUrl(cleanUrl)
+        if (!cleanUrl.startsWith("http://", ignoreCase = true) && !cleanUrl.startsWith("https://", ignoreCase = true)) {
+            return@withContext Result.failure(UrlFetchException("URL harus diawali http:// atau https://", rawHint))
+        }
+        if (!stagingDir.exists()) stagingDir.mkdirs()
+
+        try {
+            val reqBuilder = Request.Builder()
+                .url(cleanUrl)
+                .header("User-Agent", "AlisaGit-Android/2.1")
+                .header("Accept", "*/*")
+
+            val currentToken = _token.value
+            if (useAuthTokenIfGitHubApi && !currentToken.isNullOrBlank() &&
+                cleanUrl.contains("api.github.com", ignoreCase = true)
+            ) {
+                reqBuilder.header("Authorization", "Bearer $currentToken")
+            }
+
+            onProgress("Menghubungi URL...", 8, cleanUrl.substringAfterLast('/').substringBefore('?'))
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val msg = when (resp.code) {
+                        401, 403 -> "Akses ditolak (HTTP ${resp.code}). URL mungkin dibatasi CORS/izin akses atau butuh tautan raw langsung."
+                        404 -> "File tidak ditemukan (HTTP 404). Periksa kembali URL atau branch."
+                        429 -> "Terlalu banyak permintaan (HTTP 429). Coba lagi beberapa saat."
+                        else -> "Gagal mengunduh URL (HTTP ${resp.code} ${resp.message})."
+                    }
+                    return@withContext Result.failure(UrlFetchException(msg, rawHint))
+                }
+
+                val body = resp.body ?: return@withContext Result.failure(
+                    UrlFetchException("Respon server kosong.", rawHint)
+                )
+                val contentType = resp.header("Content-Type")
+                val contentDisp = resp.header("Content-Disposition")
+                val finalUrl = resp.request.url.toString()
+                val fileName = UnifiedImportUtils.extractFileNameFromUrl(finalUrl, contentDisp)
+                val detectedKind = UnifiedImportUtils.detectUrlKind(finalUrl, contentType, fileName)
+                val expectedLen = body.contentLength()
+
+                val tempFile = File(stagingDir, "url_${System.nanoTime()}_${fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")}")
+                var totalRead = 0L
+                val buf = ByteArray(16 * 1024)
+                var lastPct = 10
+
+                body.byteStream().use { input ->
+                    FileOutputStream(tempFile).use { fos ->
+                        var n: Int
+                        while (input.read(buf).also { n = it } != -1) {
+                            totalRead += n
+                            if (totalRead > ZipExtractor.MAX_FILE_BYTES) {
+                                tempFile.delete()
+                                return@withContext Result.failure(
+                                    UrlFetchException("Ukuran file melebihi batas 100 MB GitHub.", rawHint)
+                                )
+                            }
+                            fos.write(buf, 0, n)
+                            val pct = ProgressMath.streamDownloadPercent(totalRead, expectedLen, 10, 96)
+                            if (pct > lastPct || totalRead % (256 * 1024) < 16 * 1024) {
+                                lastPct = pct
+                                onProgress("Mengunduh $fileName (${ZipExtractor.formatSize(totalRead)})", pct, fileName)
+                            }
+                        }
+                    }
+                }
+
+                // Helpful hint if user pasted a GitHub blob HTML page instead of raw link
+                if (rawHint != null && contentType?.contains("text/html", ignoreCase = true) == true &&
+                    cleanUrl.contains("github.com") && cleanUrl.contains("/blob/")
+                ) {
+                    onProgress("Selesai (terdeteksi halaman HTML)", 100, fileName)
+                    return@withContext Result.failure(
+                        UrlFetchException(
+                            "URL mengarah ke halaman HTML GitHub, bukan file mentah. Gunakan tautan raw untuk mengambil isi asli.",
+                            rawHint
+                        )
+                    )
+                }
+
+                onProgress("Selesai mengunduh $fileName", 100, ZipExtractor.formatSize(totalRead))
+                Result.success(
+                    DownloadedUrlArtifact(
+                        url = finalUrl,
+                        fileName = fileName,
+                        stagingFile = tempFile,
+                        sizeBytes = totalRead,
+                        contentType = contentType,
+                        detectedKind = detectedKind
+                    )
+                )
+            }
+        } catch (e: UrlFetchException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            val detail = e.localizedMessage ?: "Koneksi gagal."
+            val corsHint = if (detail.contains("SSL", true) || detail.contains("refused", true) || detail.contains("Cleartext", true)) {
+                " Periksa apakah server mengizinkan akses langsung (bukan terblokir firewall/CORS)."
+            } else ""
+            Result.failure(UrlFetchException("Gagal mengakses URL: $detail$corsHint", rawHint))
+        }
+    }
+
+    /**
+     * Downloads a GitHub repository branch as a .zip archive directly into staging disk.
+     */
+    suspend fun downloadRepoZipArchive(
+        owner: String,
+        repo: String,
+        branch: String,
+        stagingDir: File,
+        onProgress: (String, Int, String?) -> Unit = { _, _, _ -> }
+    ): Result<DownloadedUrlArtifact> = withContext(Dispatchers.IO) {
+        val cleanBranch = branch.trim().ifEmpty { "main" }
+        val currentToken = _token.value
+        val candidateUrl = if (!currentToken.isNullOrBlank() && !_isDemoMode.value) {
+            "https://api.github.com/repos/$owner/$repo/zipball/$cleanBranch"
+        } else {
+            "https://codeload.github.com/$owner/$repo/zip/refs/heads/$cleanBranch"
+        }
+
+        val res = fetchUrlToStagingFile(
+            url = candidateUrl,
+            stagingDir = stagingDir,
+            useAuthTokenIfGitHubApi = true,
+            onProgress = onProgress
+        )
+        res.map { artifact ->
+            val desiredName = "${repo}-${cleanBranch.replace('/', '-')}.zip"
+            artifact.copy(fileName = desiredName, detectedKind = DetectedUrlKind.ARCHIVE)
+        }
+    }
+
+    /**
+     * Downloads selected blob nodes from a GitHub repository tree into disk staging files.
+     * Preserves every extension and binary payload safely without OOM.
+     */
+    suspend fun downloadRepoTreeBlobs(
+        owner: String,
+        repo: String,
+        branch: String,
+        nodes: List<GitTreeNode>,
+        stagingDir: File,
+        preserveStructure: Boolean = true,
+        stripPrefix: String = "",
+        targetPrefix: String = "",
+        onProgress: (String, Int, String?) -> Unit = { _, _, _ -> }
+    ): Result<List<FileEntry>> = withContext(Dispatchers.IO) {
+        val blobs = nodes.filter { it.type.equals("blob", ignoreCase = true) }
+        if (blobs.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Tidak ada file yang dipilih untuk diimpor."))
+        }
+        if (!stagingDir.exists()) stagingDir.mkdirs()
+
+        val cleanBranch = branch.trim().ifEmpty { "main" }
+        val cleanStrip = ExplorerFileActionUtils.sanitizeRelativePath(stripPrefix)
+        val entries = ArrayList<FileEntry>(blobs.size)
+        val total = blobs.size
+        val currentToken = _token.value
+
+        blobs.forEachIndexed { idx, node ->
+            val pct = ProgressMath.fractionPercent(idx, total, 5, 96)
+            val fileName = node.path.substringAfterLast('/')
+            onProgress("Mengimpor (${idx + 1}/$total): $fileName", pct, node.path)
+
+            val relPath = if (preserveStructure) {
+                if (cleanStrip.isNotEmpty() && node.path.startsWith("$cleanStrip/")) {
+                    node.path.removePrefix("$cleanStrip/")
+                } else {
+                    node.path
+                }
+            } else {
+                fileName
+            }
+            val finalPath = UnifiedImportUtils.applyFolderPrefix(targetPrefix, relPath)
+            val outFile = File(stagingDir, "gh_${System.nanoTime()}_${idx}.bin")
+
+            val ok = runCatching {
+                if (_isDemoMode.value || currentToken.isNullOrBlank()) {
+                    // Try public raw.githubusercontent.com first; fallback to mock content in demo mode
+                    val rawUrl = "https://raw.githubusercontent.com/$owner/$repo/$cleanBranch/${node.path}"
+                    val downloaded = fetchUrlToStagingFile(rawUrl, stagingDir, useAuthTokenIfGitHubApi = false)
+                    if (downloaded.isSuccess) {
+                        val f = downloaded.getOrThrow().stagingFile
+                        f.copyTo(outFile, overwrite = true)
+                        f.delete()
+                        outFile.length()
+                    } else if (_isDemoMode.value) {
+                        val sample = "// Demo imported from $owner/$repo@$cleanBranch:${node.path}\n".toByteArray(Charsets.UTF_8)
+                        outFile.writeBytes(sample)
+                        sample.size.toLong()
+                    } else {
+                        throw downloaded.exceptionOrNull() ?: IllegalStateException("Gagal mengunduh $fileName")
+                    }
+                } else {
+                    val contentResp = getSingleFileContent(owner, repo, node.path, cleanBranch)
+                    val item = contentResp.getOrNull()
+                    if (item != null && !item.content.isNullOrBlank()) {
+                        val decoded = Base64.decode(item.content.replace("\n", ""), Base64.DEFAULT)
+                        outFile.writeBytes(decoded)
+                        decoded.size.toLong()
+                    } else {
+                        val downloadUrl = item?.downloadUrl
+                            ?: "https://raw.githubusercontent.com/$owner/$repo/$cleanBranch/${node.path}"
+                        val fetched = fetchUrlToStagingFile(downloadUrl, stagingDir, useAuthTokenIfGitHubApi = false)
+                            .getOrThrow()
+                        fetched.stagingFile.copyTo(outFile, overwrite = true)
+                        fetched.stagingFile.delete()
+                        outFile.length()
+                    }
+                }
+            }
+
+            if (ok.isFailure) {
+                return@withContext Result.failure(
+                    ok.exceptionOrNull() ?: IllegalStateException("Gagal mengunduh ${node.path}")
+                )
+            }
+
+            val sizeBytes = ok.getOrDefault(0L)
+            entries.add(
+                FileEntry(
+                    path = finalPath,
+                    contentBase64 = "",
+                    size = sizeBytes,
+                    isSelected = true,
+                    rawRelativePath = relPath,
+                    localStagingPath = outFile.absolutePath
+                )
+            )
+        }
+
+        onProgress("Selesai mengimpor ${entries.size} file", 100, "$owner/$repo@$cleanBranch")
+        Result.success(entries)
     }
 
     // Branches

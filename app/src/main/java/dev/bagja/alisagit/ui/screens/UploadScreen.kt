@@ -109,6 +109,7 @@ fun UploadScreen(
     var showWrapFolderFallbackDialog by remember { mutableStateOf(false) }
     var showCommitConfirmDialog by remember { mutableStateOf(false) }
     var showSplitCommitConfirmDialog by remember { mutableStateOf(false) }
+    var showUnifiedCreateDialog by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -423,6 +424,28 @@ fun UploadScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
+                    Button(
+                        onClick = { showUnifiedCreateDialog = true },
+                        colors = palette.roseButtonColors(),
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("open_unified_create_upload_btn")
+                    ) {
+                        Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Buat File Manual & Upload File (Semua Sumber)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1699,6 +1722,55 @@ fun UploadScreen(
             confirmText = "Jalankan Berurutan",
             onConfirm = { executeSplitBackgroundPush() },
             onDismiss = { showSplitCommitConfirmDialog = false }
+        )
+    }
+
+    // Modal: Unified Create Manual + Templates + Device + URL/ZIP/Repo Dialog
+    if (showUnifiedCreateDialog) {
+        val existingPathsLower = remember(state.entries) {
+            state.entries.map { it.path.lowercase() }.toSet()
+        }
+        val projectTitle = remember(state.repoMode, normalizedRepoName, state.selectedExistingRepo) {
+            if (state.repoMode == "new") normalizedRepoName.ifEmpty { "alisagit-project" }
+            else state.selectedExistingRepo?.name ?: "alisagit-project"
+        }
+        UnifiedCreateUploadDialog(
+            repository = appViewModel.repository,
+            projectName = projectTitle,
+            initialBranch = state.branchName,
+            existingRepoPathsLower = existingPathsLower,
+            removeGitFolders = state.removeGitFolders,
+            onToggleRemoveGit = { checked ->
+                appViewModel.updateUploader { it.copy(removeGitFolders = checked) }
+            },
+            onBranchChanged = { nextBranch ->
+                appViewModel.updateUploader { it.copy(branchName = nextBranch) }
+            },
+            onSendAllToUploader = { entries, branch, commitMsg, skippedCount ->
+                showUnifiedCreateDialog = false
+                if (entries.isEmpty()) {
+                    toastController.showInfo("Semua file dilewati ($skippedCount bentrok).")
+                    return@UnifiedCreateUploadDialog
+                }
+                val (added, replaced) = appViewModel.applyStagedEntriesMerge(
+                    incoming = entries,
+                    replaceConflicts = true,
+                    sourceModeName = state.sourceModeName
+                )
+                appViewModel.updateUploader { cur ->
+                    cur.copy(
+                        branchName = branch,
+                        commitMessage = if (commitMsg.isNotBlank()) commitMsg else cur.commitMessage
+                    )
+                }
+                val summary = buildList {
+                    if (added > 0) add("$added baru")
+                    if (replaced > 0) add("$replaced diperbarui")
+                    if (skippedCount > 0) add("$skippedCount dilewati")
+                }.joinToString(", ")
+                toastController.showSuccess("Antrean Uploader siap: $summary!")
+            },
+            onDismiss = { showUnifiedCreateDialog = false }
         )
     }
 

@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.bagja.alisagit.data.database.AppConfigEntity
+import dev.bagja.alisagit.data.model.OrientationLayoutProfile
 import dev.bagja.alisagit.data.model.ThemeMode
 import dev.bagja.alisagit.data.model.ThemeSettingsEntity
 import dev.bagja.alisagit.data.model.UiDensity
@@ -366,7 +367,11 @@ fun SettingsAppearanceScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(UiDensity.COMPACT to "Compact", UiDensity.NYAMAN to "Nyaman").forEach { (density, label) ->
+                    listOf(
+                        UiDensity.COMPACT to "Padat",
+                        UiDensity.NORMAL to "Normal",
+                        UiDensity.NYAMAN to "Nyaman"
+                    ).forEach { (density, label) ->
                         FilterChip(
                             selected = curTheme.uiDensity == density,
                             onClick = {
@@ -444,6 +449,25 @@ fun SettingsAppearanceScreen(
                     }
                 )
             }
+
+            OrientationProfileSettingsSection(
+                portraitProfile = configState.portraitProfile,
+                landscapeProfile = configState.landscapeProfile,
+                onUpdatePortrait = { next ->
+                    updateConfigImmediate { it.copy(portraitProfile = next) }
+                },
+                onUpdateLandscape = { next ->
+                    updateConfigImmediate { it.copy(landscapeProfile = next) }
+                },
+                onResetPortrait = {
+                    updateConfigImmediate { it.copy(portraitProfile = OrientationLayoutProfile.defaultPortrait()) }
+                    toastController.showSuccess("Profil Portrait direset ke default.")
+                },
+                onResetLandscape = {
+                    updateConfigImmediate { it.copy(landscapeProfile = OrientationLayoutProfile.defaultLandscape()) }
+                    toastController.showSuccess("Profil Landscape direset ke default.")
+                }
+            )
         }
     }
 }

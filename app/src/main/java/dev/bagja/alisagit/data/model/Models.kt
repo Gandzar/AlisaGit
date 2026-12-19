@@ -366,8 +366,116 @@ enum class ThemeMode {
 
 enum class UiDensity {
     COMPACT,
+    NORMAL,
     NYAMAN
 }
+
+enum class NavBarPosition(val label: String) {
+    BOTTOM_BAR("Bawah (Bottom Bar)"),
+    LEFT_RAIL("Samping Kiri (Rail)")
+}
+
+enum class WorkspacePanelType(val label: String, val shortLabel: String) {
+    EDITOR_PREVIEW("File Editor & Preview", "Editor"),
+    UPLOADER("Uploader / Antrean Upload", "Uploader"),
+    DASHBOARD("Dashboard Ringkas", "Dashboard"),
+    FILES("Cloud File Manager", "Files"),
+    QUICK_MENU("Menu / Pengaturan Cepat", "Menu");
+
+    companion object {
+        fun defaultEnabledSet(): List<WorkspacePanelType> = listOf(
+            EDITOR_PREVIEW,
+            UPLOADER,
+            DASHBOARD,
+            FILES
+        )
+    }
+}
+
+data class OrientationLayoutProfile(
+    val fontScale: Float = 1.0f,
+    val uiScale: Float = 1.0f,
+    val uiDensity: UiDensity = UiDensity.NYAMAN,
+    val navPosition: NavBarPosition = NavBarPosition.BOTTOM_BAR,
+    val enableNavigationRail: Boolean = false,
+    val enableSplitView: Boolean = false,
+    val splitRatio: Float = 0.50f,
+    val enableMinimizeToTopBar: Boolean = true,
+    val persistRecentTabsCache: Boolean = true,
+    val enableUnsavedDynamicNotification: Boolean = true,
+    val maxRecentTabs: Int = 5, // 3, 5, 8, or 0 = Tanpa Batas
+    val enabledSecondaryPanels: List<WorkspacePanelType> = WorkspacePanelType.defaultEnabledSet(),
+    val defaultSecondaryPanel: WorkspacePanelType = WorkspacePanelType.EDITOR_PREVIEW
+) {
+    fun sanitized(): OrientationLayoutProfile {
+        val safePanels = enabledSecondaryPanels.distinct().ifEmpty {
+            listOf(WorkspacePanelType.EDITOR_PREVIEW)
+        }
+        val safeDefault = if (defaultSecondaryPanel in safePanels) {
+            defaultSecondaryPanel
+        } else {
+            safePanels.first()
+        }
+        val safeMax = when (maxRecentTabs) {
+            0, 3, 5, 8 -> maxRecentTabs
+            else -> 5
+        }
+        return copy(
+            fontScale = fontScale.coerceIn(0.80f, 1.30f),
+            uiScale = uiScale.coerceIn(0.85f, 1.20f),
+            splitRatio = splitRatio.coerceIn(0.30f, 0.70f),
+            maxRecentTabs = safeMax,
+            enabledSecondaryPanels = safePanels,
+            defaultSecondaryPanel = safeDefault
+        )
+    }
+
+    companion object {
+        fun defaultPortrait(): OrientationLayoutProfile = OrientationLayoutProfile(
+            fontScale = 1.0f,
+            uiScale = 1.0f,
+            uiDensity = UiDensity.NYAMAN,
+            navPosition = NavBarPosition.BOTTOM_BAR,
+            enableNavigationRail = false,
+            enableSplitView = false,
+            splitRatio = 0.50f,
+            enableMinimizeToTopBar = true,
+            persistRecentTabsCache = true,
+            enableUnsavedDynamicNotification = true,
+            maxRecentTabs = 5,
+            enabledSecondaryPanels = WorkspacePanelType.defaultEnabledSet(),
+            defaultSecondaryPanel = WorkspacePanelType.EDITOR_PREVIEW
+        )
+
+        fun defaultLandscape(): OrientationLayoutProfile = OrientationLayoutProfile(
+            fontScale = 0.90f,
+            uiScale = 0.90f,
+            uiDensity = UiDensity.COMPACT,
+            navPosition = NavBarPosition.LEFT_RAIL,
+            enableNavigationRail = true,
+            enableSplitView = true,
+            splitRatio = 0.50f,
+            enableMinimizeToTopBar = true,
+            persistRecentTabsCache = true,
+            enableUnsavedDynamicNotification = true,
+            maxRecentTabs = 5,
+            enabledSecondaryPanels = WorkspacePanelType.defaultEnabledSet(),
+            defaultSecondaryPanel = WorkspacePanelType.EDITOR_PREVIEW
+        )
+    }
+}
+
+data class WorkspaceTabItem(
+    val id: String,
+    val panelType: WorkspacePanelType,
+    val title: String,
+    val subtitle: String = "",
+    val targetPath: String? = null,
+    val hasUnsavedChanges: Boolean = false,
+    val isPinned: Boolean = false,
+    val draftContent: String? = null,
+    val lastActiveAt: Long = System.currentTimeMillis()
+)
 
 enum class NotificationStyleMode(val id: String, val label: String, val shortDesc: String) {
     NATIVE("native", "Native Bawaan", "Toast sistem Android asli di bagian bawah layar"),

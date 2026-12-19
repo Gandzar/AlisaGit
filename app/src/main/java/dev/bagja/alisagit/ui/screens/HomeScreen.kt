@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -197,9 +198,10 @@ fun HomeScreen(
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Image(
-                        painter = painterResource(id = R.drawable.xiyu_photo),
+                        painter = painterResource(id = R.drawable.alisa_hero),
                         contentDescription = "AlisaGit banner",
                         contentScale = ContentScale.Crop,
+                        alignment = BiasAlignment(0f, -0.5f),
                         modifier = Modifier.fillMaxSize()
                     )
 
@@ -208,11 +210,12 @@ fun HomeScreen(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        BrandDark.copy(alpha = 0.85f)
-                                    ),
-                                    startY = 200f
+                                    colorStops = arrayOf(
+                                        0.0f to Color.Transparent,
+                                        0.48f to Color.Transparent,
+                                        0.78f to BrandDark.copy(alpha = 0.55f),
+                                        1.0f to BrandDark.copy(alpha = 0.88f)
+                                    )
                                 )
                             )
                     )

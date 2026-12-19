@@ -47,7 +47,8 @@ fun AlisaGitTopAppBar(
     rateLimit: RateLimitInfo?,
     onOpenMenu: () -> Unit,
     onNavigate: (Screen) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCompactLandscape: Boolean = false
 ) {
     val palette = LocalKruzenPalette.current
 
@@ -62,8 +63,8 @@ fun AlisaGitTopAppBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .padding(horizontal = 8.dp),
+                    .height(if (isCompactLandscape) 48.dp else 56.dp)
+                    .padding(horizontal = if (isCompactLandscape) 6.dp else 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -81,37 +82,68 @@ fun AlisaGitTopAppBar(
                             imageVector = Icons.Default.Menu,
                             contentDescription = "Buka Menu Utama",
                             tint = palette.dark,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(if (isCompactLandscape) 20.dp else 24.dp)
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(if (isCompactLandscape) 2.dp else 4.dp))
 
-                    Column(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onNavigate(Screen.Home) }
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                            .testTag("brand_logo")
-                    ) {
-                        Text(
-                            text = "AlisaGit",
-                            fontFamily = FontFamily.SansSerif,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            color = palette.dark,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "BY KRUZENLAB - GANDZAR DEVELOPER",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.rose,
-                            letterSpacing = 0.35.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (isCompactLandscape) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onNavigate(Screen.Home) }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .testTag("brand_logo")
+                        ) {
+                            Text(
+                                text = "AlisaGit",
+                                fontFamily = FontFamily.SansSerif,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = palette.dark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "BY KRUZENLAB - GANDZAR DEVELOPER",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.rose,
+                                letterSpacing = 0.35.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onNavigate(Screen.Home) }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .testTag("brand_logo")
+                        ) {
+                            Text(
+                                text = "AlisaGit",
+                                fontFamily = FontFamily.SansSerif,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                color = palette.dark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "BY KRUZENLAB - GANDZAR DEVELOPER",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.rose,
+                                letterSpacing = 0.35.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
@@ -934,7 +966,11 @@ fun ThemeQuickSwitcherDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf(UiDensity.COMPACT to "Compact", UiDensity.NYAMAN to "Nyaman").forEach { (density, label) ->
+                    listOf(
+                        UiDensity.COMPACT to "Padat",
+                        UiDensity.NORMAL to "Normal",
+                        UiDensity.NYAMAN to "Nyaman"
+                    ).forEach { (density, label) ->
                         val selected = themeSettings.uiDensity == density
                         Surface(
                             onClick = { onUpdate(themeSettings.copy(uiDensity = density)) },

@@ -36,8 +36,11 @@ import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.navigation.Screen
 import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.util.ExplorerCategoryFilter
+import dev.bagja.alisagit.util.ExplorerFileActionUtils
 import dev.bagja.alisagit.util.ExplorerSortMode
 import dev.bagja.alisagit.util.RepoTreeUtils
+import dev.bagja.alisagit.util.UploadBatchItem
+import dev.bagja.alisagit.util.UploadConflictDecision
 import dev.bagja.alisagit.util.ZipExtractor
 import dev.bagja.alisagit.viewmodel.AppStateViewModel
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +57,10 @@ fun RepoExplorerScreen(
     appViewModel: AppStateViewModel,
     currentUser: UserProfile?,
     onNavigate: (Screen) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCompactLandscape: Boolean = false,
+    alwaysShowItemCheckboxes: Boolean = false,
+    onOpenFileInSplitEditor: ((String, String, String, RepoContentItem, ByteArray) -> Unit)? = null
 ) {
     val palette = LocalKruzenPalette.current
     val tokens = LocalKruzenUiTokens.current
@@ -66,6 +72,7 @@ fun RepoExplorerScreen(
     val configState by repository.dbHelper.configState.collectAsState()
     val repoWebhooks by repository.dbHelper.repoWebhooks.collectAsState()
     val explorerState by appViewModel.explorerState.collectAsState()
+    val uploaderState by appViewModel.uploaderState.collectAsState()
     val isRefreshingRepos by appViewModel.isRefreshingRepos.collectAsState()
     val repos = explorerState.repos
     val selectedRepo = explorerState.selectedRepo
@@ -100,6 +107,15 @@ fun RepoExplorerScreen(
     var dirToDelete by remember { mutableStateOf<RepoContentItem?>(null) }
     var itemToRename by remember { mutableStateOf<RepoContentItem?>(null) }
     var renameNewName by remember { mutableStateOf("") }
+    var itemToDuplicate by remember { mutableStateOf<RepoContentItem?>(null) }
+    var itemToOverwrite by remember { mutableStateOf<RepoContentItem?>(null) }
+
+    // Multi-file upload confirmation & conflict decision state
+    var pendingUploadConfirmFiles by remember { mutableStateOf<List<PickedUploadFile>?>(null) }
+    var pendingUploadCommitMsg by remember { mutableStateOf("") }
+    var pendingUploadConflicts by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingConflictFiles by remember { mutableStateOf<List<PickedUploadFile>?>(null) }
+    var pendingConflictCommitMsg by remember { mutableStateOf("") }
 
     // New feature dialogs & ZIP download state
     var isDownloadingZip by remember { mutableStateOf(false) }
@@ -190,8 +206,14 @@ fun RepoExplorerScreen(
                         }
                     } else ByteArray(0)
                     appViewModel.updateExplorerOperationProgress(OperationProgressState())
-                    editingTarget = fullItem to rawBytes
-                    toastController.showSuccess("${item.name} siap diinspeksi")
+                    if (onOpenFileInSplitEditor != null) {
+                        val owner = repo.fullName.substringBefore('/')
+                        onOpenFileInSplitEditor(owner, repo.name, selectedBranch, fullItem, rawBytes)
+                        toastController.showSuccess("${item.name} dibuka di panel Editor")
+                    } else {
+                        editingTarget = fullItem to rawBytes
+                        toastController.showSuccess("${item.name} siap diinspeksi")
+                    }
                 },
                 onFailure = { err ->
                     appViewModel.updateExplorerOperationProgress(OperationProgressState())
@@ -893,15 +915,22 @@ fun RepoExplorerScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(
+                                    horizontal = if (isCompactLandscape) 8.dp else 12.dp,
+                                    vertical = if (isCompactLandscape) 6.dp else 10.dp
+                                ),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (isMultiSelectMode && !isDir) {
+                            if ((isMultiSelectMode || alwaysShowItemCheckboxes) && !isDir) {
                                 Checkbox(
                                     checked = isSelected,
                                     onCheckedChange = { checked ->
-                                        if (checked) selectedItemPaths.add(item.path)
-                                        else selectedItemPaths.remove(item.path)
+                                        if (checked) {
+                                            if (!isMultiSelectMode) isMultiSelectMode = true
+                                            if (!selectedItemPaths.contains(item.path)) selectedItemPaths.add(item.path)
+                                        } else {
+                                            selectedItemPaths.remove(item.path)
+                                        }
                                     },
                                     modifier = Modifier.size(24.dp)
                                 )
@@ -1057,6 +1086,26 @@ fun RepoExplorerScreen(
                                                 itemToRename = item
                                                 renameNewName = item.name
                                             }
+                                        )
+
+                                        DropdownMenuItem(
+                                            text = { Text("Duplikat File") },
+                                            leadingIcon = { Icon(Icons.Default.FileCopy, contentDescription = null) },
+                                            onClick = {
+                                                itemMenuExpanded = false
+                                                itemToDuplicate = item
+                                            },
+                                            modifier = Modifier.testTag("explorer_file_duplicate_${item.name}")
+                                        )
+
+                                        DropdownMenuItem(
+                                            text = { Text("Timpa Isi File") },
+                                            leadingIcon = { Icon(Icons.Default.FindReplace, contentDescription = null) },
+                                            onClick = {
+                                                itemMenuExpanded = false
+                                                itemToOverwrite = item
+                                            },
+                                            modifier = Modifier.testTag("explorer_file_overwrite_${item.name}")
                                         )
                                     }
 
@@ -1509,158 +1558,435 @@ fun RepoExplorerScreen(
         )
     }
 
-    // Dialog: Create New File
-    if (showCreateFileDialog) {
-        var newFileName by remember { mutableStateOf("") }
-        var newFileContent by remember { mutableStateOf("") }
-        var newFileCommitMsg by remember { mutableStateOf("") }
-
-        AlertDialog(
-            onDismissRequest = { showCreateFileDialog = false },
-            title = { Text("Buat File Baru di GitHub") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = newFileName,
-                        onValueChange = { newFileName = it },
-                        label = { Text("Nama File (e.g., .gitignore, config.json)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = newFileContent,
-                        onValueChange = { newFileContent = it },
-                        label = { Text("Isi Konten File") },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(140.dp)
-                    )
-                    OutlinedTextField(
-                        value = newFileCommitMsg,
-                        onValueChange = { newFileCommitMsg = it },
-                        placeholder = { Text("Pesan commit (opsional)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    ThinHighlightText("File akan langsung di-commit ke branch $selectedBranch")
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val path = if (currentPath.isEmpty()) newFileName.trim() else "$currentPath/${newFileName.trim()}"
-                        val encoded = Base64.encodeToString(newFileContent.toByteArray(), Base64.NO_WRAP)
-                        showCreateFileDialog = false
-                        coroutineScope.launch {
-                            toastController.showProgress("Membuat file $path...", 35)
-                            appViewModel.updateExplorerOperationProgress(OperationProgressState(true, "Membuat $path...", 35))
-                            selectedRepo?.let { r ->
-                                repository.createOrUpdateFile(
-                                    owner = r.fullName.substringBefore('/'),
-                                    repo = r.name,
-                                    path = path,
-                                    contentBase64 = encoded,
-                                    commitMessage = newFileCommitMsg.ifBlank { "Create $path via AlisaGit" },
-                                    branch = selectedBranch
-                                ).fold(
-                                    onSuccess = {
-                                        toastController.showProgress("Memperbarui indeks folder...", 88)
-                                        appViewModel.updateExplorerOperationProgress(OperationProgressState())
-                                        toastController.showSuccess("File $path berhasil dibuat!")
-                                        appViewModel.refreshCurrentExplorerFolder()
-                                    },
-                                    onFailure = { err ->
-                                        appViewModel.updateExplorerOperationProgress(OperationProgressState())
-                                        toastController.showError("Gagal membuat file: ${err.localizedMessage}")
-                                    }
+    fun executeMultiFileUpload(
+        files: List<PickedUploadFile>,
+        commitMessage: String,
+        conflictDecision: UploadConflictDecision? = null
+    ) {
+        val repo = selectedRepo ?: return
+        val existingFolderFiles = buildList {
+            addAll(contents.filter { !it.type.equals("dir", ignoreCase = true) })
+            if (explorerState.currentTreeNodes.isNotEmpty()) {
+                val existingPaths = map { it.path.lowercase() }.toSet()
+                val directPrefix = if (currentPath.isBlank()) "" else "${currentPath.trim('/')}/"
+                explorerState.currentTreeNodes.forEach { node ->
+                    if (node.type == "blob" && node.path.startsWith(directPrefix)) {
+                        val rel = node.path.removePrefix(directPrefix)
+                        if (!rel.contains('/') && node.path.lowercase() !in existingPaths) {
+                            add(
+                                RepoContentItem(
+                                    name = rel,
+                                    path = node.path,
+                                    sha = node.sha,
+                                    size = node.size ?: 0L,
+                                    type = "file"
                                 )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val conflictNames = ExplorerFileActionUtils.detectUploadNameConflicts(
+            incomingNames = files.map { it.displayName },
+            existingFiles = existingFolderFiles
+        )
+        val conflictSetLower = conflictNames.map { it.lowercase() }.toSet()
+
+        if (conflictNames.isNotEmpty() && conflictDecision == null) {
+            pendingConflictFiles = files
+            pendingConflictCommitMsg = commitMessage
+            pendingUploadConflicts = conflictNames
+            return
+        }
+
+        val selectedToUpload = when (conflictDecision) {
+            UploadConflictDecision.SKIP_CONFLICTS -> files.filter { it.displayName.lowercase() !in conflictSetLower }
+            else -> files
+        }
+        val skippedCount = files.size - selectedToUpload.size
+
+        if (selectedToUpload.isEmpty()) {
+            toastController.showSuccess("Semua file bentrok dilewati ($skippedCount file). Tidak ada upload dilakukan.")
+            return
+        }
+
+        coroutineScope.launch {
+            toastController.showProgress("Membaca ${selectedToUpload.size} file...", 10)
+            appViewModel.updateExplorerOperationProgress(
+                OperationProgressState(true, "Membaca ${selectedToUpload.size} file...", 10)
+            )
+            val batchItemsResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    selectedToUpload.map { picked ->
+                        val bytes = readUriBytes(context, picked.uri)
+                        val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                        val targetPath = ExplorerFileActionUtils.joinRepoPath(currentPath, picked.displayName)
+                        val existingSha = ExplorerFileActionUtils.findExistingFileSha(picked.displayName, existingFolderFiles)
+                        UploadBatchItem(
+                            path = targetPath,
+                            displayName = picked.displayName,
+                            contentBase64 = b64,
+                            sizeBytes = bytes.size.toLong(),
+                            existingSha = existingSha
+                        )
+                    }
+                }
+            }
+
+            val batchItems = batchItemsResult.getOrElse { err ->
+                appViewModel.updateExplorerOperationProgress(OperationProgressState())
+                toastController.showError("Gagal membaca file: ${err.localizedMessage}")
+                return@launch
+            }
+
+            val overwrittenCount = batchItems.count { it.existingSha != null }
+            val createdCount = batchItems.size - overwrittenCount
+
+            repository.uploadFilesToFolderAtomic(
+                owner = repo.fullName.substringBefore('/'),
+                repo = repo.name,
+                branch = selectedBranch,
+                commitMessage = commitMessage,
+                items = batchItems,
+                onProgress = { msg, pct ->
+                    toastController.showProgress(msg, pct)
+                    appViewModel.updateExplorerOperationProgress(OperationProgressState(true, msg, pct))
+                }
+            ).fold(
+                onSuccess = {
+                    appViewModel.updateExplorerOperationProgress(OperationProgressState())
+                    val summaryParts = buildList {
+                        if (createdCount > 0) add("$createdCount baru")
+                        if (overwrittenCount > 0) add("$overwrittenCount ditimpa")
+                        if (skippedCount > 0) add("$skippedCount dilewati")
+                    }
+                    val summaryText = summaryParts.joinToString(", ").ifEmpty { "${batchItems.size} file" }
+                    toastController.showSuccess("Upload selesai: $summaryText!")
+                    appViewModel.refreshCurrentExplorerFolder()
+                },
+                onFailure = { err ->
+                    appViewModel.updateExplorerOperationProgress(OperationProgressState())
+                    toastController.showError("Gagal upload multi-file: ${err.localizedMessage}")
+                }
+            )
+        }
+    }
+
+    // Dialog: Create New File (Unified Manual + Templates + Device + URL/ZIP/Repo)
+    if (showCreateFileDialog) {
+        val existingPathsLower = remember(contents, explorerState.currentTreeNodes) {
+            buildSet {
+                contents.filter { !it.type.equals("dir", ignoreCase = true) }.forEach { add(it.path.lowercase()) }
+                explorerState.currentTreeNodes.filter { it.type == "blob" }.forEach { add(it.path.lowercase()) }
+            }
+        }
+        UnifiedCreateUploadDialog(
+            repository = repository,
+            projectName = selectedRepo?.name ?: "alisagit-project",
+            initialBranch = selectedBranch,
+            initialTargetPrefix = currentPath,
+            existingRepoPathsLower = existingPathsLower,
+            removeGitFolders = uploaderState.removeGitFolders,
+            onToggleRemoveGit = { checked ->
+                appViewModel.updateUploader { it.copy(removeGitFolders = checked) }
+            },
+            directPushLabel = if (selectedRepo != null) "Push ke Repo" else null,
+            onDirectPush = if (selectedRepo != null) {
+                { entries, branch, commitMsg, skippedCount ->
+                    showCreateFileDialog = false
+                    if (entries.isEmpty()) {
+                        toastController.showInfo("Semua file dilewati ($skippedCount bentrok).")
+                        return@UnifiedCreateUploadDialog
+                    }
+                    coroutineScope.launch {
+                        toastController.showProgress("Menyiapkan ${entries.size} file...", 15)
+                        appViewModel.updateExplorerOperationProgress(
+                            OperationProgressState(true, "Menyiapkan ${entries.size} file...", 15)
+                        )
+                        val batchRes = withContext(Dispatchers.IO) {
+                            runCatching {
+                                entries.map { entry ->
+                                    val b64 = if (entry.contentBase64.isNotBlank()) {
+                                        entry.contentBase64
+                                    } else {
+                                        val f = entry.localStagingPath?.let { File(it) }
+                                            ?: throw IllegalStateException("File staging tidak ditemukan: ${entry.path}")
+                                        Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)
+                                    }
+                                    val existingSha = explorerState.currentTreeNodes
+                                        .firstOrNull { it.type == "blob" && it.path.equals(entry.path, ignoreCase = true) }?.sha
+                                        ?: contents.firstOrNull { !it.type.equals("dir", ignoreCase = true) && it.path.equals(entry.path, ignoreCase = true) }?.sha
+                                    UploadBatchItem(
+                                        path = entry.path,
+                                        displayName = entry.path.substringAfterLast('/'),
+                                        contentBase64 = b64,
+                                        sizeBytes = entry.size,
+                                        existingSha = existingSha
+                                    )
+                                }
                             }
                         }
-                    },
-                    enabled = newFileName.isNotBlank(),
-                    colors = palette.primaryButtonColors()
-                ) {
-                    Text("Buat File")
+                        val items = batchRes.getOrElse { err ->
+                            appViewModel.updateExplorerOperationProgress(OperationProgressState())
+                            toastController.showError("Gagal membaca file: ${err.localizedMessage}")
+                            return@launch
+                        }
+                        repository.uploadFilesToFolderAtomic(
+                            owner = selectedRepo.fullName.substringBefore('/'),
+                            repo = selectedRepo.name,
+                            branch = branch,
+                            commitMessage = commitMsg,
+                            items = items,
+                            onProgress = { msg, pct ->
+                                toastController.showProgress(msg, pct)
+                                appViewModel.updateExplorerOperationProgress(OperationProgressState(true, msg, pct))
+                            }
+                        ).fold(
+                            onSuccess = {
+                                appViewModel.updateExplorerOperationProgress(OperationProgressState())
+                                val extra = if (skippedCount > 0) " ($skippedCount dilewati)" else ""
+                                toastController.showSuccess("${items.size} file berhasil di-push$extra!")
+                                appViewModel.refreshCurrentExplorerFolder()
+                            },
+                            onFailure = { err ->
+                                appViewModel.updateExplorerOperationProgress(OperationProgressState())
+                                toastController.showError("Gagal push ke repo: ${err.localizedMessage}")
+                            }
+                        )
+                    }
                 }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = { showCreateFileDialog = false },
-                    colors = palette.outlinedActionColors(),
-                    border = palette.outlinedActionBorder()
-                ) {
-                    Text("Batal")
+            } else null,
+            onSendAllToUploader = { entries, branch, commitMsg, skippedCount ->
+                showCreateFileDialog = false
+                if (entries.isEmpty()) {
+                    toastController.showInfo("Semua file dilewati ($skippedCount bentrok).")
+                    return@UnifiedCreateUploadDialog
                 }
+                val (added, replaced) = appViewModel.applyStagedEntriesMerge(
+                    incoming = entries,
+                    replaceConflicts = true
+                )
+                appViewModel.updateUploader { cur ->
+                    cur.copy(
+                        repoMode = if (selectedRepo != null) "existing" else cur.repoMode,
+                        selectedExistingRepo = selectedRepo ?: cur.selectedExistingRepo,
+                        branchName = branch,
+                        commitMessage = if (commitMsg.isNotBlank()) commitMsg else cur.commitMessage
+                    )
+                }
+                toastController.showSuccess("$added ditambah, $replaced diperbarui di antrean Uploader!")
+                onNavigate(Screen.Upload)
             },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = palette.opaqueModalBg(0.97f)
+            onDismiss = { showCreateFileDialog = false }
         )
     }
 
-    // Dialog: Create New Folder
-    if (showCreateFolderDialog) {
-        var newFolderName by remember { mutableStateOf("") }
+    // Dialog: Multi-File Upload Confirmation
+    if (pendingUploadConfirmFiles != null && selectedRepo != null) {
+        val confirmFiles = pendingUploadConfirmFiles!!
+        UploadMultiFileConfirmDialog(
+            repoFullName = selectedRepo.fullName,
+            branch = selectedBranch,
+            targetFolder = currentPath,
+            files = confirmFiles,
+            initialCommitMessage = pendingUploadCommitMsg,
+            onConfirmUpload = { finalCommitMsg ->
+                pendingUploadConfirmFiles = null
+                pendingUploadCommitMsg = ""
+                executeMultiFileUpload(confirmFiles, finalCommitMsg, conflictDecision = null)
+            },
+            onDismiss = {
+                pendingUploadConfirmFiles = null
+                pendingUploadCommitMsg = ""
+            }
+        )
+    }
 
-        AlertDialog(
-            onDismissRequest = { showCreateFolderDialog = false },
-            title = { Text("Buat Folder Baru") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = newFolderName,
-                        onValueChange = { newFolderName = it },
-                        label = { Text("Nama Folder") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    ThinHighlightText("GitHub tidak menyimpan folder kosong, sistem otomatis membuat file .gitkeep di dalamnya.")
+    // Dialog: Multi-File Upload Conflict Decision (Overwrite vs Skip)
+    if (pendingConflictFiles != null && pendingUploadConflicts.isNotEmpty()) {
+        val files = pendingConflictFiles!!
+        val commitMsg = pendingConflictCommitMsg
+        UploadConflictDecisionDialog(
+            conflictFileNames = pendingUploadConflicts,
+            totalFileCount = files.size,
+            folderPath = currentPath,
+            onDecision = { decision ->
+                pendingConflictFiles = null
+                pendingConflictCommitMsg = ""
+                pendingUploadConflicts = emptyList()
+                executeMultiFileUpload(files, commitMsg, conflictDecision = decision)
+            },
+            onDismiss = {
+                pendingConflictFiles = null
+                pendingConflictCommitMsg = ""
+                pendingUploadConflicts = emptyList()
+            }
+        )
+    }
+
+    // Dialog: Create New Folder (Multi-Folder & Nested Atomic Commit)
+    if (showCreateFolderDialog) {
+        MultiFolderCreateDialog(
+            currentPath = currentPath,
+            branch = selectedBranch,
+            onConfirm = { normalizedFolders ->
+                showCreateFolderDialog = false
+                coroutineScope.launch {
+                    val count = normalizedFolders.size
+                    val startMsg = if (count == 1) "Membuat folder ${normalizedFolders.first()}..." else "Membuat $count folder..."
+                    toastController.showProgress(startMsg, 20)
+                    appViewModel.updateExplorerOperationProgress(OperationProgressState(true, startMsg, 20))
+                    selectedRepo?.let { r ->
+                        repository.createFoldersAtomic(
+                            owner = r.fullName.substringBefore('/'),
+                            repo = r.name,
+                            branch = selectedBranch,
+                            folderPaths = normalizedFolders,
+                            onProgress = { msg, pct ->
+                                toastController.showProgress(msg, pct)
+                                appViewModel.updateExplorerOperationProgress(OperationProgressState(true, msg, pct))
+                            }
+                        ).fold(
+                            onSuccess = {
+                                appViewModel.updateExplorerOperationProgress(OperationProgressState())
+                                val doneMsg = if (count == 1) {
+                                    "Folder ${normalizedFolders.first()} berhasil dibuat!"
+                                } else {
+                                    "$count folder berhasil dibuat dalam 1 commit atomic!"
+                                }
+                                toastController.showSuccess(doneMsg)
+                                appViewModel.refreshCurrentExplorerFolder()
+                            },
+                            onFailure = { err ->
+                                appViewModel.updateExplorerOperationProgress(OperationProgressState())
+                                toastController.showError("Gagal membuat folder: ${err.localizedMessage}")
+                            }
+                        )
+                    }
                 }
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val targetFolder = if (currentPath.isEmpty()) newFolderName.trim() else "$currentPath/${newFolderName.trim()}"
-                        showCreateFolderDialog = false
-                        coroutineScope.launch {
-                            toastController.showProgress("Membuat folder $targetFolder...", 40)
-                            appViewModel.updateExplorerOperationProgress(OperationProgressState(true, "Membuat folder $targetFolder...", 40))
-                            selectedRepo?.let { r ->
-                                repository.createFolder(
+            onDismiss = { showCreateFolderDialog = false }
+        )
+    }
+
+    // Dialog: Duplicate File
+    if (itemToDuplicate != null) {
+        val target = itemToDuplicate!!
+        val existingPathsLower = remember(contents, explorerState.currentTreeNodes) {
+            buildSet {
+                contents.filter { !it.type.equals("dir", ignoreCase = true) }.forEach { add(it.path.lowercase()) }
+                explorerState.currentTreeNodes.filter { it.type == "blob" }.forEach { add(it.path.lowercase()) }
+            }
+        }
+        DuplicateFileDialog(
+            sourceItem = target,
+            currentPath = currentPath,
+            branch = selectedBranch,
+            existingPathsLower = existingPathsLower,
+            onConfirm = { destinationPath, commitMessage ->
+                itemToDuplicate = null
+                coroutineScope.launch {
+                    toastController.showProgress("Membaca ${target.name}...", 25)
+                    appViewModel.updateExplorerOperationProgress(OperationProgressState(true, "Duplikat ${target.name}...", 25))
+                    selectedRepo?.let { r ->
+                        repository.getSingleFileContent(
+                            owner = r.fullName.substringBefore('/'),
+                            repo = r.name,
+                            path = target.path,
+                            branch = selectedBranch
+                        ).fold(
+                            onSuccess = { fullItem ->
+                                val cleanBase64 = (fullItem.content ?: "").replace("\n", "")
+                                toastController.showProgress("Menulis salinan ke $destinationPath...", 65)
+                                appViewModel.updateExplorerOperationProgress(OperationProgressState(true, "Menulis $destinationPath...", 65))
+                                repository.createOrUpdateFile(
                                     owner = r.fullName.substringBefore('/'),
                                     repo = r.name,
-                                    folderPath = targetFolder,
+                                    path = destinationPath,
+                                    contentBase64 = cleanBase64,
+                                    commitMessage = commitMessage,
+                                    sha = null,
                                     branch = selectedBranch
                                 ).fold(
                                     onSuccess = {
                                         appViewModel.updateExplorerOperationProgress(OperationProgressState())
-                                        toastController.showSuccess("Folder $targetFolder dibuat!")
+                                        toastController.showSuccess("File berhasil diduplikat ke $destinationPath!")
                                         appViewModel.refreshCurrentExplorerFolder()
                                     },
                                     onFailure = { err ->
                                         appViewModel.updateExplorerOperationProgress(OperationProgressState())
-                                        toastController.showError("Gagal membuat folder: ${err.localizedMessage}")
+                                        toastController.showError("Gagal menduplikat file: ${err.localizedMessage}")
                                     }
                                 )
+                            },
+                            onFailure = { err ->
+                                appViewModel.updateExplorerOperationProgress(OperationProgressState())
+                                toastController.showError("Gagal membaca file sumber: ${err.localizedMessage}")
                             }
+                        )
+                    }
+                }
+            },
+            onDismiss = { itemToDuplicate = null }
+        )
+    }
+
+    // Dialog: Overwrite File Content (Upload / Manual Text + SHA confirmation)
+    if (itemToOverwrite != null) {
+        val target = itemToOverwrite!!
+        OverwriteFileDialog(
+            targetItem = target,
+            branch = selectedBranch,
+            onLoadExistingText = {
+                val repo = selectedRepo ?: return@OverwriteFileDialog Result.failure(IllegalStateException("Repository belum dipilih."))
+                repository.getSingleFileContent(
+                    owner = repo.fullName.substringBefore('/'),
+                    repo = repo.name,
+                    path = target.path,
+                    branch = selectedBranch
+                ).map { fullItem ->
+                    val rawBytes = if (!fullItem.content.isNullOrBlank()) {
+                        try {
+                            Base64.decode(fullItem.content.replace("\n", ""), Base64.DEFAULT)
+                        } catch (_: Exception) {
+                            fullItem.content.toByteArray(Charsets.UTF_8)
                         }
-                    },
-                    enabled = newFolderName.isNotBlank(),
-                    colors = palette.primaryButtonColors()
-                ) {
-                    Text("Buat Folder")
+                    } else ByteArray(0)
+                    String(rawBytes, Charsets.UTF_8)
                 }
             },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = { showCreateFolderDialog = false },
-                    colors = palette.outlinedActionColors(),
-                    border = palette.outlinedActionBorder()
-                ) {
-                    Text("Batal")
+            onConfirmOverwrite = { newBytes, commitMessage ->
+                itemToOverwrite = null
+                val encoded = Base64.encodeToString(newBytes, Base64.NO_WRAP)
+                coroutineScope.launch {
+                    toastController.showProgress("Menimpa isi ${target.name}...", 45)
+                    appViewModel.updateExplorerOperationProgress(OperationProgressState(true, "Menimpa ${target.name}...", 45))
+                    selectedRepo?.let { r ->
+                        repository.createOrUpdateFile(
+                            owner = r.fullName.substringBefore('/'),
+                            repo = r.name,
+                            path = target.path,
+                            contentBase64 = encoded,
+                            commitMessage = commitMessage,
+                            sha = target.sha,
+                            branch = selectedBranch
+                        ).fold(
+                            onSuccess = {
+                                appViewModel.updateExplorerOperationProgress(OperationProgressState())
+                                toastController.showSuccess("Isi file ${target.name} berhasil ditimpa!")
+                                appViewModel.refreshCurrentExplorerFolder()
+                            },
+                            onFailure = { err ->
+                                appViewModel.updateExplorerOperationProgress(OperationProgressState())
+                                toastController.showError("Gagal menimpa file: ${err.localizedMessage}")
+                            }
+                        )
+                    }
                 }
             },
-            shape = RoundedCornerShape(20.dp),
-            containerColor = palette.opaqueModalBg(0.97f)
+            onDismiss = { itemToOverwrite = null }
         )
     }
 

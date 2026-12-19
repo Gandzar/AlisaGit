@@ -27,8 +27,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.platform.LocalConfiguration
+import dev.bagja.alisagit.data.model.NavBarPosition
 import dev.bagja.alisagit.ui.components.AlisaGitBottomNavBar
+import dev.bagja.alisagit.ui.components.AlisaGitNavigationRail
 import dev.bagja.alisagit.ui.components.AlisaGitTopAppBar
+import dev.bagja.alisagit.ui.components.LandscapeSplitWorkspaceHost
 import dev.bagja.alisagit.ui.components.LocalToastActionHandler
 import dev.bagja.alisagit.ui.components.LocalToastConfig
 import dev.bagja.alisagit.ui.components.LocalToastController
@@ -72,7 +78,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val appConfig by appViewModel.repository.dbHelper.configState.collectAsState()
-            XIYUUploaderTheme(themeSettings = appConfig.themeSettings) {
+            val configuration = LocalConfiguration.current
+            val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val activeProfile = if (isLandscape) appConfig.landscapeProfile else appConfig.portraitProfile
+            XIYUUploaderTheme(
+                themeSettings = appConfig.themeSettings,
+                activeLayoutProfile = activeProfile
+            ) {
                 val palette = LocalKruzenPalette.current
                 val tokens = LocalKruzenUiTokens.current
                 val repository = appViewModel.repository
@@ -225,47 +237,100 @@ class MainActivity : ComponentActivity() {
                     Box(modifier = Modifier.fillMaxSize()) {
                         KruzenGlassBackdrop()
 
-                        Scaffold(
-                            modifier = Modifier.fillMaxSize(),
-                            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                            containerColor = if (tokens.isGlass) Color.Transparent else palette.cream,
-                            snackbarHost = { SnackbarHost(snackbarHostState) },
-                            topBar = {
-                                if (!isFullScreenSettingsSubPage) {
-                                    AlisaGitTopAppBar(
-                                        currentUser = currentUser,
-                                        isDemoMode = isDemoMode,
-                                        rateLimit = rateLimit,
-                                        onOpenMenu = { showMenuSheet = true },
-                                        onNavigate = { screen ->
-                                            currentScreen = screen
-                                        }
-                                    )
-                                }
-                            },
-                            bottomBar = {
-                                if (!isFullScreenSettingsSubPage) {
-                                    AlisaGitBottomNavBar(
-                                        currentScreen = currentScreen.route,
-                                        isMenuOpen = showMenuSheet,
-                                        stagedCount = stagedCount,
-                                        onNavigate = { screen ->
-                                            showMenuSheet = false
-                                            currentScreen = screen
-                                        },
-                                        onOpenMenu = { showMenuSheet = true }
-                                    )
-                                }
+                        val useLeftRail = !isFullScreenSettingsSubPage && (
+                            (isLandscape && activeProfile.enableNavigationRail) ||
+                                (!isLandscape && activeProfile.navPosition == NavBarPosition.LEFT_RAIL)
+                            )
+                        val splitEligibleScreens = setOf(Screen.Dashboard, Screen.RepoExplorer, Screen.Upload)
+                        val useLandscapeSplit = isLandscape &&
+                            activeProfile.enableSplitView &&
+                            !isFullScreenSettingsSubPage &&
+                            currentScreen in splitEligibleScreens
+
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            if (useLeftRail) {
+                                AlisaGitNavigationRail(
+                                    currentScreen = currentScreen.route,
+                                    isMenuOpen = showMenuSheet,
+                                    stagedCount = stagedCount,
+                                    onNavigate = { screen ->
+                                        showMenuSheet = false
+                                        currentScreen = screen
+                                    },
+                                    onOpenMenu = { showMenuSheet = true }
+                                )
                             }
-                        ) { innerPadding ->
-                            // Zero-reset navigation: saveable state + persistent AppStateViewModel
-                            saveableStateHolder.SaveableStateProvider(key = currentScreen.route) {
-                                when (currentScreen) {
-                                    Screen.Home -> HomeScreen(
+
+                            Scaffold(
+                                modifier = Modifier.weight(1f).fillMaxSize(),
+                                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                                containerColor = if (tokens.isGlass) Color.Transparent else palette.cream,
+                                snackbarHost = { SnackbarHost(snackbarHostState) },
+                                topBar = {
+                                    if (!isFullScreenSettingsSubPage) {
+                                        AlisaGitTopAppBar(
+                                            currentUser = currentUser,
+                                            isDemoMode = isDemoMode,
+                                            rateLimit = rateLimit,
+                                            onOpenMenu = { showMenuSheet = true },
+                                            onNavigate = { screen ->
+                                                currentScreen = screen
+                                            },
+                                            isCompactLandscape = isLandscape
+                                        )
+                                    }
+                                },
+                                bottomBar = {
+                                    if (!isFullScreenSettingsSubPage && !useLeftRail) {
+                                        AlisaGitBottomNavBar(
+                                            currentScreen = currentScreen.route,
+                                            isMenuOpen = showMenuSheet,
+                                            stagedCount = stagedCount,
+                                            onNavigate = { screen ->
+                                                showMenuSheet = false
+                                                currentScreen = screen
+                                            },
+                                            onOpenMenu = { showMenuSheet = true }
+                                        )
+                                    }
+                                }
+                            ) { innerPadding ->
+                                if (useLandscapeSplit) {
+                                    LandscapeSplitWorkspaceHost(
+                                        appViewModel = appViewModel,
                                         currentUser = currentUser,
-                                        onNavigate = { currentScreen = it },
+                                        activeProfile = activeProfile,
+                                        persistedTabsCache = appConfig.recentTabsCache,
+                                        onPersistTabsCache = { tabs ->
+                                            lifecycleScope.launch {
+                                                val latest = repository.dbHelper.configState.value
+                                                if (latest.recentTabsCache != tabs) {
+                                                    repository.dbHelper.saveConfig(latest.copy(recentTabsCache = tabs))
+                                                }
+                                            }
+                                        },
+                                        onSplitRatioCommit = { ratio ->
+                                            lifecycleScope.launch {
+                                                val latest = repository.dbHelper.configState.value
+                                                repository.dbHelper.saveConfig(
+                                                    latest.copy(
+                                                        landscapeProfile = latest.landscapeProfile.copy(splitRatio = ratio).sanitized()
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        onNavigateExternal = { target -> currentScreen = target },
                                         modifier = Modifier.padding(innerPadding)
                                     )
+                                } else {
+                                // Zero-reset navigation: saveable state + persistent AppStateViewModel
+                                saveableStateHolder.SaveableStateProvider(key = currentScreen.route) {
+                                    when (currentScreen) {
+                                        Screen.Home -> HomeScreen(
+                                            currentUser = currentUser,
+                                            onNavigate = { currentScreen = it },
+                                            modifier = Modifier.padding(innerPadding)
+                                        )
                                     Screen.Dashboard -> DashboardScreen(
                                         appViewModel = appViewModel,
                                         currentUser = currentUser,
@@ -425,8 +490,10 @@ class MainActivity : ComponentActivity() {
                                             onBack = { currentScreen = Screen.SettingsAppearance },
                                             modifier = Modifier.padding(innerPadding)
                                         )
+                                        }
                                     }
                                 }
+                            }
                             }
                         }
 

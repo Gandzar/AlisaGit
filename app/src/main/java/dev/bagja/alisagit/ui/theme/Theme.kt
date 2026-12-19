@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import dev.bagja.alisagit.data.model.OrientationLayoutProfile
 import dev.bagja.alisagit.data.model.ThemeMode
 import dev.bagja.alisagit.data.model.ThemeSettingsEntity
 import dev.bagja.alisagit.data.model.UiDensity
@@ -91,8 +92,16 @@ data class KruzenUiTokens(
     val cardCornerRadius: Dp get() = cornerRadiusDp.coerceIn(6, 30).dp
     val smallCornerRadius: Dp get() = (cornerRadiusDp * 0.65f).toInt().coerceIn(6, 22).dp
     val isCompact: Boolean get() = uiDensity == UiDensity.COMPACT
-    val cardPadding: Dp get() = if (isCompact) 11.dp else 16.dp
-    val itemSpacing: Dp get() = if (isCompact) 5.dp else 9.dp
+    val cardPadding: Dp get() = when (uiDensity) {
+        UiDensity.COMPACT -> 10.dp
+        UiDensity.NORMAL -> 13.dp
+        UiDensity.NYAMAN -> 16.dp
+    }
+    val itemSpacing: Dp get() = when (uiDensity) {
+        UiDensity.COMPACT -> 4.dp
+        UiDensity.NORMAL -> 7.dp
+        UiDensity.NYAMAN -> 9.dp
+    }
 }
 
 val DefaultKruzenPalette = KruzenPalette()
@@ -435,8 +444,13 @@ private fun scaledTypography(scale: Float): Typography {
 fun XIYUUploaderTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     themeSettings: ThemeSettingsEntity = ThemeSettingsEntity(),
+    activeLayoutProfile: OrientationLayoutProfile? = null,
     content: @Composable () -> Unit
 ) {
+    val safeProfile = activeLayoutProfile?.sanitized()
+    val effectiveFontScale = safeProfile?.fontScale ?: themeSettings.fontScale
+    val effectiveUiScale = safeProfile?.uiScale ?: 1.0f
+    val effectiveDensity = safeProfile?.uiDensity ?: themeSettings.uiDensity
     val nxSettings = themeSettings.toNexoraSettings()
 
     NexoraTheme(
@@ -462,7 +476,7 @@ fun XIYUUploaderTheme(
         val uiTokens = KruzenUiTokens(
             themeMode = themeSettings.themeMode,
             cornerRadiusDp = resolvedCornerDp,
-            uiDensity = themeSettings.uiDensity,
+            uiDensity = effectiveDensity,
             isGlass = useNexora || isGlassThemeMode(themeSettings.themeMode),
             isNexoraActive = useNexora
         )
@@ -594,8 +608,8 @@ fun XIYUUploaderTheme(
 
         val currentDensity = LocalDensity.current
         val customDensity = Density(
-            density = currentDensity.density,
-            fontScale = (currentDensity.fontScale * themeSettings.fontScale).coerceIn(0.75f, 1.8f)
+            density = (currentDensity.density * effectiveUiScale).coerceIn(currentDensity.density * 0.80f, currentDensity.density * 1.25f),
+            fontScale = (currentDensity.fontScale * effectiveFontScale).coerceIn(0.75f, 1.8f)
         )
 
         CompositionLocalProvider(
@@ -605,7 +619,7 @@ fun XIYUUploaderTheme(
         ) {
             MaterialTheme(
                 colorScheme = colorScheme,
-                typography = scaledTypography(themeSettings.fontScale),
+                typography = scaledTypography(effectiveFontScale),
                 shapes = shapes,
                 content = content
             )

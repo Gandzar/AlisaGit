@@ -10,13 +10,17 @@ import dev.bagja.alisagit.data.model.DownloadRecord
 import dev.bagja.alisagit.data.model.FileEntry
 import dev.bagja.alisagit.data.model.NotificationDurationMode
 import dev.bagja.alisagit.data.model.NotificationPosition
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import dev.bagja.alisagit.data.model.NotificationStyleMode
+import dev.bagja.alisagit.data.model.OrientationLayoutProfile
 import dev.bagja.alisagit.data.model.RepoUpstreamEntity
 import dev.bagja.alisagit.data.model.RepoWebhookEntity
 import dev.bagja.alisagit.data.model.ThemeMode
 import dev.bagja.alisagit.data.model.ThemeSettingsEntity
 import dev.bagja.alisagit.data.model.UiDensity
 import dev.bagja.alisagit.data.model.UploadQueueItem
+import dev.bagja.alisagit.data.model.WorkspaceTabItem
 import dev.bagja.alisagit.util.ConfigBackupManager
 import dev.bagja.alisagit.util.NetworkLogDescriber
 import kotlinx.coroutines.Dispatchers
@@ -77,7 +81,10 @@ data class AppConfigEntity(
     val enableBackgroundCriticalNativeToast: Boolean = true,
     val enableToastDetailedInfo: Boolean = true,
     val enableHttpErrorFloatingToast: Boolean = true,
-    val themeSettings: ThemeSettingsEntity = ThemeSettingsEntity()
+    val themeSettings: ThemeSettingsEntity = ThemeSettingsEntity(),
+    val portraitProfile: OrientationLayoutProfile = OrientationLayoutProfile.defaultPortrait(),
+    val landscapeProfile: OrientationLayoutProfile = OrientationLayoutProfile.defaultLandscape(),
+    val recentTabsCache: List<WorkspaceTabItem> = emptyList()
 ) {
     val effectiveClientId: String
         get() = clientId.ifBlank { "Ov23lizAXWwIXYOXCLKg" }
@@ -117,7 +124,8 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
 
     companion object {
         const val DATABASE_NAME = "kruzenlab_backend.db"
-        const val DATABASE_VERSION = 13
+        const val DATABASE_VERSION = 14
+        private val gson = Gson()
 
         private const val TABLE_CONFIG = "app_config"
         private const val COL_ID = "id"
@@ -188,6 +196,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         private const val COL_ENABLE_BG_CRITICAL_TOAST = "enable_bg_critical_native_toast"
         private const val COL_ENABLE_TOAST_DETAIL = "enable_toast_detailed_info"
         private const val COL_ENABLE_HTTP_ERR_TOAST = "enable_http_error_floating_toast"
+        private const val COL_PORTRAIT_PROFILE_JSON = "portrait_profile_json"
+        private const val COL_LANDSCAPE_PROFILE_JSON = "landscape_profile_json"
+        private const val COL_RECENT_TABS_CACHE_JSON = "recent_tabs_cache_json"
 
         private const val TABLE_ACCOUNTS = "saved_accounts"
         private const val COL_ACC_LOGIN = "login"
@@ -389,7 +400,10 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                 $COL_ENABLE_PARALLEL_NATIVE_TOAST INTEGER DEFAULT 0,
                 $COL_ENABLE_BG_CRITICAL_TOAST INTEGER DEFAULT 1,
                 $COL_ENABLE_TOAST_DETAIL INTEGER DEFAULT 1,
-                $COL_ENABLE_HTTP_ERR_TOAST INTEGER DEFAULT 1
+                $COL_ENABLE_HTTP_ERR_TOAST INTEGER DEFAULT 1,
+                $COL_PORTRAIT_PROFILE_JSON TEXT DEFAULT '',
+                $COL_LANDSCAPE_PROFILE_JSON TEXT DEFAULT '',
+                $COL_RECENT_TABS_CACHE_JSON TEXT DEFAULT '[]'
             )
             """.trimIndent()
         )
@@ -513,6 +527,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_ENABLE_BG_CRITICAL_TOAST, 1)
             put(COL_ENABLE_TOAST_DETAIL, 1)
             put(COL_ENABLE_HTTP_ERR_TOAST, 1)
+            put(COL_PORTRAIT_PROFILE_JSON, gson.toJson(OrientationLayoutProfile.defaultPortrait()))
+            put(COL_LANDSCAPE_PROFILE_JSON, gson.toJson(OrientationLayoutProfile.defaultLandscape()))
+            put(COL_RECENT_TABS_CACHE_JSON, "[]")
         }
         db.insertWithOnConflict(TABLE_CONFIG, null, initialValues, SQLiteDatabase.CONFLICT_IGNORE)
     }
@@ -706,6 +723,11 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_TOAST_DETAIL, "INTEGER DEFAULT 1")
             ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_HTTP_ERR_TOAST, "INTEGER DEFAULT 1")
         }
+        if (oldVersion < 14) {
+            ensureTableColumn(db, TABLE_CONFIG, COL_PORTRAIT_PROFILE_JSON, "TEXT DEFAULT ''")
+            ensureTableColumn(db, TABLE_CONFIG, COL_LANDSCAPE_PROFILE_JSON, "TEXT DEFAULT ''")
+            ensureTableColumn(db, TABLE_CONFIG, COL_RECENT_TABS_CACHE_JSON, "TEXT DEFAULT '[]'")
+        }
     }
 
     private fun android.database.Cursor.getIntOrDefault(col: String, default: Int): Int {
@@ -813,6 +835,17 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                         nexoraCardAlpha = cursor.getFloatOrDefault(COL_NEXORA_CARD_ALPHA, 0.62f).coerceIn(0.30f, 0.95f),
                         nexoraGridColumns = cursor.getIntOrDefault(COL_NEXORA_GRID_COLS, 3).coerceIn(2, 5),
                         nexoraNavLabels = cursor.getIntOrDefault(COL_NEXORA_NAV_LABELS, 1) == 1
+                    ),
+                    portraitProfile = parseProfile(
+                        cursor.getStringOrDefault(COL_PORTRAIT_PROFILE_JSON, ""),
+                        OrientationLayoutProfile.defaultPortrait()
+                    ),
+                    landscapeProfile = parseProfile(
+                        cursor.getStringOrDefault(COL_LANDSCAPE_PROFILE_JSON, ""),
+                        OrientationLayoutProfile.defaultLandscape()
+                    ),
+                    recentTabsCache = parseRecentTabs(
+                        cursor.getStringOrDefault(COL_RECENT_TABS_CACHE_JSON, "[]")
                     )
                 )
                 _configState.value = entity
@@ -898,13 +931,39 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_ENABLE_BG_CRITICAL_TOAST, if (normalized.enableBackgroundCriticalNativeToast) 1 else 0)
             put(COL_ENABLE_TOAST_DETAIL, if (normalized.enableToastDetailedInfo) 1 else 0)
             put(COL_ENABLE_HTTP_ERR_TOAST, if (normalized.enableHttpErrorFloatingToast) 1 else 0)
+            val safePortrait = normalized.portraitProfile.sanitized()
+            val safeLandscape = normalized.landscapeProfile.sanitized()
+            val safeTabs = if (safeLandscape.persistRecentTabsCache) normalized.recentTabsCache else emptyList()
+            put(COL_PORTRAIT_PROFILE_JSON, gson.toJson(safePortrait))
+            put(COL_LANDSCAPE_PROFILE_JSON, gson.toJson(safeLandscape))
+            put(COL_RECENT_TABS_CACHE_JSON, gson.toJson(safeTabs))
         }
         val rows = db.update(TABLE_CONFIG, values, "$COL_ID = 1", null)
         if (rows == 0) {
             values.put(COL_ID, 1)
             db.insertWithOnConflict(TABLE_CONFIG, null, values, SQLiteDatabase.CONFLICT_REPLACE)
         }
-        _configState.value = normalized
+        _configState.value = normalized.copy(
+            portraitProfile = normalized.portraitProfile.sanitized(),
+            landscapeProfile = normalized.landscapeProfile.sanitized(),
+            recentTabsCache = if (normalized.landscapeProfile.sanitized().persistRecentTabsCache) normalized.recentTabsCache else emptyList()
+        )
+    }
+
+    private fun parseProfile(rawJson: String, fallback: OrientationLayoutProfile): OrientationLayoutProfile {
+        if (rawJson.isBlank()) return fallback
+        return runCatching {
+            val parsed = gson.fromJson(rawJson, OrientationLayoutProfile::class.java)
+            (parsed ?: fallback).sanitized()
+        }.getOrDefault(fallback)
+    }
+
+    private fun parseRecentTabs(rawJson: String): List<WorkspaceTabItem> {
+        if (rawJson.isBlank()) return emptyList()
+        return runCatching {
+            val type = object : TypeToken<List<WorkspaceTabItem>>() {}.type
+            gson.fromJson<List<WorkspaceTabItem>>(rawJson, type) ?: emptyList()
+        }.getOrDefault(emptyList())
     }
 
     suspend fun saveRepoWebhook(repoFullName: String, url: String) = withContext(Dispatchers.IO) {
