@@ -54,7 +54,11 @@ fun OrientationProfileSettingsSection(
     onUpdatePortrait: (OrientationLayoutProfile) -> Unit,
     onUpdateLandscape: (OrientationLayoutProfile) -> Unit,
     onResetPortrait: () -> Unit,
-    onResetLandscape: () -> Unit
+    onResetLandscape: () -> Unit,
+    enableHamburgerLongPressFullscreen: Boolean = true,
+    hideSystemBarsInFullscreen: Boolean = true,
+    enableFullscreenDynamicNotification: Boolean = true,
+    onUpdateFullScreenOptions: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> }
 ) {
     val palette = LocalKruzenPalette.current
     val tokens = LocalKruzenUiTokens.current
@@ -224,6 +228,34 @@ fun OrientationProfileSettingsSection(
             checked = landscapeProfile.enableUnsavedDynamicNotification,
             onCheckedChange = { onUpdateLandscape(landscapeProfile.copy(enableUnsavedDynamicNotification = it).sanitized()) },
             testTag = "cb_landscape_unsaved_notif"
+        )
+
+        HorizontalDivider(color = palette.border)
+
+        Text("Full-Screen Immersive Mode (Tekan Lama ☰)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.dark)
+        ProfileCheckboxRow(
+            label = "Aktifkan Tekan Lama (Long-Press) pada tombol ☰ untuk Full-Screen",
+            checked = enableHamburgerLongPressFullscreen,
+            onCheckedChange = {
+                onUpdateFullScreenOptions(it, hideSystemBarsInFullscreen, enableFullscreenDynamicNotification)
+            },
+            testTag = "cb_fs_long_press"
+        )
+        ProfileCheckboxRow(
+            label = "Sembunyikan Status Bar Sistem Android saat Full-Screen",
+            checked = hideSystemBarsInFullscreen,
+            onCheckedChange = {
+                onUpdateFullScreenOptions(enableHamburgerLongPressFullscreen, it, enableFullscreenDynamicNotification)
+            },
+            testTag = "cb_fs_hide_sys_bars"
+        )
+        ProfileCheckboxRow(
+            label = "Tampilkan Notifikasi Dinamis saat Masuk/Keluar Full-Screen",
+            checked = enableFullscreenDynamicNotification,
+            onCheckedChange = {
+                onUpdateFullScreenOptions(enableHamburgerLongPressFullscreen, hideSystemBarsInFullscreen, it)
+            },
+            testTag = "cb_fs_dynamic_notif"
         )
 
         Text("Batas Maksimal Recent Tabs", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.dark)

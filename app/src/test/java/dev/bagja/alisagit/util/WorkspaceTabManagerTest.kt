@@ -136,4 +136,12 @@ class WorkspaceTabManagerTest {
 
         assertEquals(setOf("tab_files", "tab_editor_preview", "t2", "t3"), ids)
     }
+
+    @Test
+    fun `fullscreen immersive config defaults are all enabled`() {
+        val cfg = dev.bagja.alisagit.data.database.AppConfigEntity()
+        assertTrue(cfg.enableHamburgerLongPressFullscreen)
+        assertTrue(cfg.hideSystemBarsInFullscreen)
+        assertTrue(cfg.enableFullscreenDynamicNotification)
+    }
 }

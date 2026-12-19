@@ -1,9 +1,11 @@
 package dev.bagja.alisagit.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -22,7 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +45,7 @@ import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.ui.theme.nexora.DarkMode
 import dev.bagja.alisagit.ui.theme.nexora.ThemePacks
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AlisaGitTopAppBar(
     currentUser: UserProfile?,
@@ -48,9 +54,12 @@ fun AlisaGitTopAppBar(
     onOpenMenu: () -> Unit,
     onNavigate: (Screen) -> Unit,
     modifier: Modifier = Modifier,
-    isCompactLandscape: Boolean = false
+    isCompactLandscape: Boolean = false,
+    enableLongPressFullscreen: Boolean = true,
+    onToggleFullScreen: (() -> Unit)? = null
 ) {
     val palette = LocalKruzenPalette.current
+    val haptic = LocalHapticFeedback.current
 
     Surface(
         modifier = modifier
@@ -72,15 +81,31 @@ fun AlisaGitTopAppBar(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    IconButton(
-                        onClick = onOpenMenu,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .combinedClickable(
+                                role = Role.Button,
+                                onClickLabel = "Buka Menu Utama",
+                                onLongClickLabel = if (enableLongPressFullscreen && onToggleFullScreen != null) {
+                                    "Aktifkan Full-Screen Mode"
+                                } else null,
+                                onClick = onOpenMenu,
+                                onLongClick = if (enableLongPressFullscreen && onToggleFullScreen != null) {
+                                    {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onToggleFullScreen()
+                                    }
+                                } else null
+                            )
                             .testTag("top_menu_btn")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Menu,
-                            contentDescription = "Buka Menu Utama",
+                            contentDescription = "Menu Utama (tekan lama untuk Full-Screen)",
                             tint = palette.dark,
                             modifier = Modifier.size(if (isCompactLandscape) 20.dp else 24.dp)
                         )
@@ -233,6 +258,65 @@ fun AlisaGitTopAppBar(
                 }
             }
             HorizontalDivider(thickness = 1.dp, color = palette.border)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun FloatingFullScreenMenuButton(
+    hasUnsavedChanges: Boolean,
+    enableLongPressFullscreen: Boolean,
+    onOpenMenu: () -> Unit,
+    onExitFullScreen: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalKruzenPalette.current
+    val haptic = LocalHapticFeedback.current
+
+    Surface(
+        shape = CircleShape,
+        color = palette.cardBg.copy(alpha = 0.72f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (hasUnsavedChanges) Color(0xFFF59E0B) else palette.border.copy(alpha = 0.85f)
+        ),
+        shadowElevation = 4.dp,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(48.dp)
+            .clip(CircleShape)
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = "Buka Menu Utama",
+                onLongClickLabel = "Keluar dari Full-Screen Mode",
+                onClick = onOpenMenu,
+                onLongClick = {
+                    if (enableLongPressFullscreen) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onExitFullScreen()
+                    }
+                }
+            )
+            .testTag("fullscreen_floating_menu_btn")
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Default.Menu,
+                contentDescription = "Menu Full-Screen (tekan lama untuk keluar)",
+                tint = palette.dark,
+                modifier = Modifier.size(20.dp)
+            )
+            if (hasUnsavedChanges) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFF59E0B))
+                )
+            }
         }
     }
 }

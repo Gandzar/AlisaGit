@@ -28,12 +28,28 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import dev.bagja.alisagit.data.model.NavBarPosition
 import dev.bagja.alisagit.ui.components.AlisaGitBottomNavBar
 import dev.bagja.alisagit.ui.components.AlisaGitNavigationRail
 import dev.bagja.alisagit.ui.components.AlisaGitTopAppBar
+import dev.bagja.alisagit.ui.components.FloatingFullScreenMenuButton
 import dev.bagja.alisagit.ui.components.LandscapeSplitWorkspaceHost
 import dev.bagja.alisagit.ui.components.LocalToastActionHandler
 import dev.bagja.alisagit.ui.components.LocalToastConfig
@@ -42,6 +58,7 @@ import dev.bagja.alisagit.ui.components.ToastActionButton
 import dev.bagja.alisagit.ui.components.ToastController
 import dev.bagja.alisagit.ui.components.ToastHost
 import dev.bagja.alisagit.ui.components.ToastMessage
+import dev.bagja.alisagit.ui.components.ToastType
 import dev.bagja.alisagit.ui.components.VerticalActionMenuSheet
 import dev.bagja.alisagit.ui.components.executeDefaultToastAction
 import dev.bagja.alisagit.ui.navigation.Screen
@@ -104,6 +121,55 @@ class MainActivity : ComponentActivity() {
                 var currentScreen by remember { mutableStateOf<Screen>(Screen.Dashboard) }
                 var aboutReturnScreen by remember { mutableStateOf<Screen>(Screen.Dashboard) }
                 var showMenuSheet by remember { mutableStateOf(false) }
+                var isFullScreen by rememberSaveable { mutableStateOf(false) }
+                var unsavedWorkspaceTabs by remember { mutableStateOf<List<String>>(emptyList()) }
+
+                val view = LocalView.current
+                DisposableEffect(isFullScreen, appConfig.hideSystemBarsInFullscreen, view) {
+                    val controller = WindowCompat.getInsetsController(window, view)
+                    if (isFullScreen && appConfig.hideSystemBarsInFullscreen) {
+                        controller.systemBarsBehavior =
+                            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        controller.hide(WindowInsetsCompat.Type.systemBars())
+                    } else {
+                        controller.show(WindowInsetsCompat.Type.systemBars())
+                    }
+                    onDispose {
+                        if (isFullScreen) {
+                            controller.show(WindowInsetsCompat.Type.systemBars())
+                        }
+                    }
+                }
+
+                fun setFullScreenMode(enable: Boolean) {
+                    if (isFullScreen == enable) return
+                    isFullScreen = enable
+                    if (appConfig.enableFullscreenDynamicNotification) {
+                        val hasUnsaved = unsavedWorkspaceTabs.isNotEmpty()
+                        val unsavedSummary = if (hasUnsaved) {
+                            " • ● Belum disimpan: ${unsavedWorkspaceTabs.joinToString(", ")}"
+                        } else ""
+                        if (enable) {
+                            toastController.notify(
+                                title = if (hasUnsaved) "Full-Screen (Ada Editan)" else null,
+                                message = "⛶ Full-Screen Aktif • Tekan lama ☰ atau tekan Kembali untuk keluar",
+                                detailText = if (hasUnsaved) {
+                                    "Perubahan belum disimpan di ${unsavedWorkspaceTabs.joinToString(", ")} — ketuk untuk keluar & simpan"
+                                } else null,
+                                type = if (hasUnsaved) ToastType.WARNING else ToastType.INFO,
+                                durationMs = if (hasUnsaved) 5000L else 3600L,
+                                onRetry = if (hasUnsaved) { { setFullScreenMode(false) } } else null
+                            )
+                        } else {
+                            toastController.notify(
+                                title = if (hasUnsaved) "Keluar Full-Screen" else null,
+                                message = "⧉ Keluar dari Full-Screen Mode$unsavedSummary",
+                                type = if (hasUnsaved) ToastType.WARNING else ToastType.INFO,
+                                durationMs = 3200L
+                            )
+                        }
+                    }
+                }
 
                 val latestHttpError by repository.dbHelper.latestHttpError.collectAsState()
                 var lastNotifiedError by remember { mutableStateOf(latestHttpError) }
@@ -248,7 +314,11 @@ class MainActivity : ComponentActivity() {
                             currentScreen in splitEligibleScreens
 
                         Row(modifier = Modifier.fillMaxSize()) {
-                            if (useLeftRail) {
+                            AnimatedVisibility(
+                                visible = useLeftRail && !isFullScreen,
+                                enter = expandHorizontally() + fadeIn(),
+                                exit = shrinkHorizontally() + fadeOut()
+                            ) {
                                 AlisaGitNavigationRail(
                                     currentScreen = currentScreen.route,
                                     isMenuOpen = showMenuSheet,
@@ -267,7 +337,11 @@ class MainActivity : ComponentActivity() {
                                 containerColor = if (tokens.isGlass) Color.Transparent else palette.cream,
                                 snackbarHost = { SnackbarHost(snackbarHostState) },
                                 topBar = {
-                                    if (!isFullScreenSettingsSubPage) {
+                                    AnimatedVisibility(
+                                        visible = !isFullScreenSettingsSubPage && !isFullScreen,
+                                        enter = expandVertically() + fadeIn(),
+                                        exit = shrinkVertically() + fadeOut()
+                                    ) {
                                         AlisaGitTopAppBar(
                                             currentUser = currentUser,
                                             isDemoMode = isDemoMode,
@@ -276,12 +350,18 @@ class MainActivity : ComponentActivity() {
                                             onNavigate = { screen ->
                                                 currentScreen = screen
                                             },
-                                            isCompactLandscape = isLandscape
+                                            isCompactLandscape = isLandscape,
+                                            enableLongPressFullscreen = appConfig.enableHamburgerLongPressFullscreen,
+                                            onToggleFullScreen = { setFullScreenMode(!isFullScreen) }
                                         )
                                     }
                                 },
                                 bottomBar = {
-                                    if (!isFullScreenSettingsSubPage && !useLeftRail) {
+                                    AnimatedVisibility(
+                                        visible = !isFullScreenSettingsSubPage && !useLeftRail && !isFullScreen,
+                                        enter = expandVertically() + fadeIn(),
+                                        exit = shrinkVertically() + fadeOut()
+                                    ) {
                                         AlisaGitBottomNavBar(
                                             currentScreen = currentScreen.route,
                                             isMenuOpen = showMenuSheet,
@@ -301,6 +381,8 @@ class MainActivity : ComponentActivity() {
                                         currentUser = currentUser,
                                         activeProfile = activeProfile,
                                         persistedTabsCache = appConfig.recentTabsCache,
+                                        isFullScreen = isFullScreen,
+                                        onUnsavedTabsChanged = { unsavedWorkspaceTabs = it },
                                         onPersistTabsCache = { tabs ->
                                             lifecycleScope.launch {
                                                 val latest = repository.dbHelper.configState.value
@@ -529,11 +611,35 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
+                        AnimatedVisibility(
+                            visible = isFullScreen && !isFullScreenSettingsSubPage,
+                            enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                            exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .then(
+                                    if (appConfig.hideSystemBarsInFullscreen) Modifier else Modifier.statusBarsPadding()
+                                )
+                                .padding(8.dp)
+                        ) {
+                            FloatingFullScreenMenuButton(
+                                hasUnsavedChanges = unsavedWorkspaceTabs.isNotEmpty(),
+                                enableLongPressFullscreen = appConfig.enableHamburgerLongPressFullscreen,
+                                onOpenMenu = { showMenuSheet = true },
+                                onExitFullScreen = { setFullScreenMode(false) }
+                            )
+                        }
+
+                        // Priority BackHandler: exits Full-Screen Mode only, without leaving screen/app
+                        BackHandler(enabled = isFullScreen) {
+                            setFullScreenMode(false)
+                        }
+
                         ToastHost(
                             controller = toastController,
                             configState = appConfig,
-                            topPadding = if (isFullScreenSettingsSubPage) 10.dp else 64.dp,
-                            bottomBarClearance = if (isFullScreenSettingsSubPage) 16.dp else 82.dp,
+                            topPadding = if (isFullScreen || isFullScreenSettingsSubPage) 10.dp else 64.dp,
+                            bottomBarClearance = if (isFullScreen || isFullScreenSettingsSubPage || useLeftRail) 16.dp else 82.dp,
                             onActionTriggered = toastActionHandler
                         )
                     }

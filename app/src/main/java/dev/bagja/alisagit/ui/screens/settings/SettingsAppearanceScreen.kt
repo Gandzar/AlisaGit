@@ -466,6 +466,18 @@ fun SettingsAppearanceScreen(
                 onResetLandscape = {
                     updateConfigImmediate { it.copy(landscapeProfile = OrientationLayoutProfile.defaultLandscape()) }
                     toastController.showSuccess("Profil Landscape direset ke default.")
+                },
+                enableHamburgerLongPressFullscreen = configState.enableHamburgerLongPressFullscreen,
+                hideSystemBarsInFullscreen = configState.hideSystemBarsInFullscreen,
+                enableFullscreenDynamicNotification = configState.enableFullscreenDynamicNotification,
+                onUpdateFullScreenOptions = { longPress, hideBars, dynamicNotif ->
+                    updateConfigImmediate {
+                        it.copy(
+                            enableHamburgerLongPressFullscreen = longPress,
+                            hideSystemBarsInFullscreen = hideBars,
+                            enableFullscreenDynamicNotification = dynamicNotif
+                        )
+                    }
                 }
             )
         }

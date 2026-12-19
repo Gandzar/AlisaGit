@@ -1,5 +1,10 @@
 package dev.bagja.alisagit.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,7 +55,9 @@ fun LandscapeSplitWorkspaceHost(
     onPersistTabsCache: (List<WorkspaceTabItem>) -> Unit,
     onSplitRatioCommit: (Float) -> Unit,
     onNavigateExternal: (Screen) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isFullScreen: Boolean = false,
+    onUnsavedTabsChanged: (List<String>) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val toastController = LocalToastController.current
@@ -84,6 +91,11 @@ fun LandscapeSplitWorkspaceHost(
             val trimmed = WorkspaceTabManager.trimState(workspaceState, activeProfile.maxRecentTabs)
             onPersistTabsCache(trimmed.tabs)
         }
+    }
+
+    LaunchedEffect(workspaceState.tabs, editorUnsaved) {
+        val titles = workspaceState.tabs.filter { it.hasUnsavedChanges }.map { it.title }.distinct()
+        onUnsavedTabsChanged(titles)
     }
 
     fun warnUnsavedDynamic(tab: WorkspaceTabItem) {
@@ -243,7 +255,11 @@ fun LandscapeSplitWorkspaceHost(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        if (activeProfile.enableMinimizeToTopBar || workspaceState.minimizedTabs.isNotEmpty()) {
+        AnimatedVisibility(
+            visible = !isFullScreen && (activeProfile.enableMinimizeToTopBar || workspaceState.minimizedTabs.isNotEmpty()),
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
             MinimizedTabsStrip(
                 minimizedTabs = workspaceState.minimizedTabs,
                 totalTabCount = listOfNotNull(workspaceState.leftTabId, workspaceState.rightTabId).size,

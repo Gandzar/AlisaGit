@@ -84,7 +84,10 @@ data class AppConfigEntity(
     val themeSettings: ThemeSettingsEntity = ThemeSettingsEntity(),
     val portraitProfile: OrientationLayoutProfile = OrientationLayoutProfile.defaultPortrait(),
     val landscapeProfile: OrientationLayoutProfile = OrientationLayoutProfile.defaultLandscape(),
-    val recentTabsCache: List<WorkspaceTabItem> = emptyList()
+    val recentTabsCache: List<WorkspaceTabItem> = emptyList(),
+    val enableHamburgerLongPressFullscreen: Boolean = true,
+    val hideSystemBarsInFullscreen: Boolean = true,
+    val enableFullscreenDynamicNotification: Boolean = true
 ) {
     val effectiveClientId: String
         get() = clientId.ifBlank { "Ov23lizAXWwIXYOXCLKg" }
@@ -124,7 +127,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
 
     companion object {
         const val DATABASE_NAME = "kruzenlab_backend.db"
-        const val DATABASE_VERSION = 14
+        const val DATABASE_VERSION = 15
         private val gson = Gson()
 
         private const val TABLE_CONFIG = "app_config"
@@ -199,6 +202,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         private const val COL_PORTRAIT_PROFILE_JSON = "portrait_profile_json"
         private const val COL_LANDSCAPE_PROFILE_JSON = "landscape_profile_json"
         private const val COL_RECENT_TABS_CACHE_JSON = "recent_tabs_cache_json"
+        private const val COL_ENABLE_LP_FULLSCREEN = "enable_hamburger_lp_fullscreen"
+        private const val COL_HIDE_SYS_BARS_FULLSCREEN = "hide_system_bars_fullscreen"
+        private const val COL_ENABLE_FS_DYNAMIC_NOTIF = "enable_fullscreen_dynamic_notif"
 
         private const val TABLE_ACCOUNTS = "saved_accounts"
         private const val COL_ACC_LOGIN = "login"
@@ -403,7 +409,10 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                 $COL_ENABLE_HTTP_ERR_TOAST INTEGER DEFAULT 1,
                 $COL_PORTRAIT_PROFILE_JSON TEXT DEFAULT '',
                 $COL_LANDSCAPE_PROFILE_JSON TEXT DEFAULT '',
-                $COL_RECENT_TABS_CACHE_JSON TEXT DEFAULT '[]'
+                $COL_RECENT_TABS_CACHE_JSON TEXT DEFAULT '[]',
+                $COL_ENABLE_LP_FULLSCREEN INTEGER DEFAULT 1,
+                $COL_HIDE_SYS_BARS_FULLSCREEN INTEGER DEFAULT 1,
+                $COL_ENABLE_FS_DYNAMIC_NOTIF INTEGER DEFAULT 1
             )
             """.trimIndent()
         )
@@ -530,6 +539,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_PORTRAIT_PROFILE_JSON, gson.toJson(OrientationLayoutProfile.defaultPortrait()))
             put(COL_LANDSCAPE_PROFILE_JSON, gson.toJson(OrientationLayoutProfile.defaultLandscape()))
             put(COL_RECENT_TABS_CACHE_JSON, "[]")
+            put(COL_ENABLE_LP_FULLSCREEN, 1)
+            put(COL_HIDE_SYS_BARS_FULLSCREEN, 1)
+            put(COL_ENABLE_FS_DYNAMIC_NOTIF, 1)
         }
         db.insertWithOnConflict(TABLE_CONFIG, null, initialValues, SQLiteDatabase.CONFLICT_IGNORE)
     }
@@ -728,6 +740,11 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             ensureTableColumn(db, TABLE_CONFIG, COL_LANDSCAPE_PROFILE_JSON, "TEXT DEFAULT ''")
             ensureTableColumn(db, TABLE_CONFIG, COL_RECENT_TABS_CACHE_JSON, "TEXT DEFAULT '[]'")
         }
+        if (oldVersion < 15) {
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_LP_FULLSCREEN, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_HIDE_SYS_BARS_FULLSCREEN, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_FS_DYNAMIC_NOTIF, "INTEGER DEFAULT 1")
+        }
     }
 
     private fun android.database.Cursor.getIntOrDefault(col: String, default: Int): Int {
@@ -846,7 +863,10 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                     ),
                     recentTabsCache = parseRecentTabs(
                         cursor.getStringOrDefault(COL_RECENT_TABS_CACHE_JSON, "[]")
-                    )
+                    ),
+                    enableHamburgerLongPressFullscreen = cursor.getIntOrDefault(COL_ENABLE_LP_FULLSCREEN, 1) == 1,
+                    hideSystemBarsInFullscreen = cursor.getIntOrDefault(COL_HIDE_SYS_BARS_FULLSCREEN, 1) == 1,
+                    enableFullscreenDynamicNotification = cursor.getIntOrDefault(COL_ENABLE_FS_DYNAMIC_NOTIF, 1) == 1
                 )
                 _configState.value = entity
             }
@@ -937,6 +957,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_PORTRAIT_PROFILE_JSON, gson.toJson(safePortrait))
             put(COL_LANDSCAPE_PROFILE_JSON, gson.toJson(safeLandscape))
             put(COL_RECENT_TABS_CACHE_JSON, gson.toJson(safeTabs))
+            put(COL_ENABLE_LP_FULLSCREEN, if (normalized.enableHamburgerLongPressFullscreen) 1 else 0)
+            put(COL_HIDE_SYS_BARS_FULLSCREEN, if (normalized.hideSystemBarsInFullscreen) 1 else 0)
+            put(COL_ENABLE_FS_DYNAMIC_NOTIF, if (normalized.enableFullscreenDynamicNotification) 1 else 0)
         }
         val rows = db.update(TABLE_CONFIG, values, "$COL_ID = 1", null)
         if (rows == 0) {
