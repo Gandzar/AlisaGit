@@ -54,13 +54,20 @@ import dev.bagja.alisagit.ui.components.LandscapeSplitWorkspaceHost
 import dev.bagja.alisagit.ui.components.LocalToastActionHandler
 import dev.bagja.alisagit.ui.components.LocalToastConfig
 import dev.bagja.alisagit.ui.components.LocalToastController
+import dev.bagja.alisagit.data.database.WarehouseCategory
+import dev.bagja.alisagit.data.database.WarehouseItem
+import dev.bagja.alisagit.ui.components.SmartCacheWarningDialog
 import dev.bagja.alisagit.ui.components.ToastActionButton
+import dev.bagja.alisagit.ui.components.ToastActionType
 import dev.bagja.alisagit.ui.components.ToastController
 import dev.bagja.alisagit.ui.components.ToastHost
 import dev.bagja.alisagit.ui.components.ToastMessage
 import dev.bagja.alisagit.ui.components.ToastType
+import dev.bagja.alisagit.ui.components.UniversalFileEditorDialog
 import dev.bagja.alisagit.ui.components.VerticalActionMenuSheet
+import dev.bagja.alisagit.ui.components.WarehouseSheetModal
 import dev.bagja.alisagit.ui.components.executeDefaultToastAction
+import dev.bagja.alisagit.ui.components.formatCacheBytesReadable
 import dev.bagja.alisagit.ui.navigation.Screen
 import dev.bagja.alisagit.ui.screens.*
 import dev.bagja.alisagit.ui.screens.settings.*
@@ -109,6 +116,9 @@ class MainActivity : ComponentActivity() {
                 val isDemoMode by repository.isDemoMode.collectAsState()
                 val rateLimit by repository.rateLimit.collectAsState()
                 val downloads by appViewModel.downloads.collectAsState()
+                val warehouseItems by appViewModel.warehouseItems.collectAsState()
+                val previewCacheBytes by appViewModel.previewCacheBytes.collectAsState()
+                val showCacheWarningDialog by appViewModel.showCacheWarningDialog.collectAsState()
                 val uploaderState by appViewModel.uploaderState.collectAsState()
                 val quickUploadState by appViewModel.quickUploadState.collectAsState()
                 val incomingUri by pendingDeepLink.collectAsState()
@@ -122,8 +132,38 @@ class MainActivity : ComponentActivity() {
                 var currentScreen by remember { mutableStateOf<Screen>(Screen.Dashboard) }
                 var aboutReturnScreen by remember { mutableStateOf<Screen>(Screen.Dashboard) }
                 var showMenuSheet by remember { mutableStateOf(false) }
+                var showWarehouseSheet by remember { mutableStateOf(false) }
+                var resumedWarehouseItem by remember { mutableStateOf<WarehouseItem?>(null) }
+                var showExitConfirmDialog by remember { mutableStateOf(false) }
                 var isFullScreen by rememberSaveable { mutableStateOf(false) }
                 var unsavedWorkspaceTabs by remember { mutableStateOf<List<String>>(emptyList()) }
+
+                val notifyTokenExpired: () -> Unit = {
+                    toastController.notify(
+                        title = "Autentikasi GitHub",
+                        message = "Sesi GitHub kedaluwarsa",
+                        detailText = "Ketuk Login untuk memperbarui token atau masuk ulang.",
+                        type = ToastType.WARNING,
+                        httpStatusCode = 401,
+                        endpoint = "/rate_limit",
+                        actionType = ToastActionType.OPEN_TOKEN_SETTINGS,
+                        targetRoute = "login",
+                        durationMs = 6500L
+                    )
+                }
+
+                LaunchedEffect(currentUser?.login) {
+                    appViewModel.refreshPreviewCacheBytes(checkWarning = true)
+                    if (currentUser != null && !isDemoMode) {
+                        appViewModel.pingGitHubTokenIfDue(onExpired = notifyTokenExpired)
+                    }
+                }
+
+                LaunchedEffect(currentScreen) {
+                    if (currentScreen == Screen.Upload && currentUser != null && !isDemoMode) {
+                        appViewModel.pingGitHubTokenIfDue(onExpired = notifyTokenExpired)
+                    }
+                }
 
                 val view = LocalView.current
                 DisposableEffect(isFullScreen, appConfig.hideSystemBarsInFullscreen, view) {
@@ -223,6 +263,9 @@ class MainActivity : ComponentActivity() {
                         pendingSharedUris.value = emptyList()
                         currentScreen = Screen.Upload
                         showMenuSheet = false
+                        if (currentUser != null && !isDemoMode) {
+                            appViewModel.pingGitHubTokenIfDue(onExpired = notifyTokenExpired)
+                        }
                         appViewModel.enqueueIncomingSharedUris(
                             uris = urisToProcess,
                             sourceLabel = "Quick Upload (Share)",
@@ -297,6 +340,10 @@ class MainActivity : ComponentActivity() {
                     BackHandler {
                         currentScreen = Screen.Dashboard
                     }
+                } else if (currentScreen == Screen.Dashboard && !isFullScreen && !isFullScreenSettingsSubPage) {
+                    BackHandler {
+                        showExitConfirmDialog = true
+                    }
                 }
 
                 CompositionLocalProvider(
@@ -356,7 +403,9 @@ class MainActivity : ComponentActivity() {
                                             },
                                             isCompactLandscape = isLandscape,
                                             enableLongPressFullscreen = appConfig.enableHamburgerLongPressFullscreen,
-                                            onToggleFullScreen = { setFullScreenMode(!isFullScreen) }
+                                            onToggleFullScreen = { setFullScreenMode(!isFullScreen) },
+                                            warehouseCount = warehouseItems.size,
+                                            onOpenWarehouse = { showWarehouseSheet = true }
                                         )
                                     }
                                 },
@@ -640,6 +689,113 @@ class MainActivity : ComponentActivity() {
                                                 mainMenuOrderCsv = dev.bagja.alisagit.util.MainMenuOrderHelper.serializeOrder(newKeys)
                                             )
                                         )
+                                    }
+                                },
+                                warehouseCount = warehouseItems.size,
+                                onOpenWarehouse = {
+                                    showMenuSheet = false
+                                    showWarehouseSheet = true
+                                }
+                            )
+                        }
+
+                        if (showWarehouseSheet) {
+                            WarehouseSheetModal(
+                                items = warehouseItems,
+                                onResumeItem = { item ->
+                                    showWarehouseSheet = false
+                                    when (item.category) {
+                                        WarehouseCategory.EDIT_CODE,
+                                        WarehouseCategory.ZIP_REVIEW -> {
+                                            if (item.payloadContent.isNotEmpty()) {
+                                                resumedWarehouseItem = item
+                                            } else {
+                                                currentScreen = Screen.RepoExplorer
+                                            }
+                                        }
+                                        WarehouseCategory.PENDING_UPLOAD,
+                                        WarehouseCategory.STAGING,
+                                        WarehouseCategory.COMMIT_DRAFT -> {
+                                            currentScreen = Screen.Upload
+                                            toastController.showInfo("Melanjutkan draf ${item.title}")
+                                        }
+                                    }
+                                },
+                                onDeleteItem = { id -> appViewModel.deleteWarehouseItem(id) },
+                                onClearAll = { appViewModel.clearWarehouse() },
+                                onDismiss = { showWarehouseSheet = false }
+                            )
+                        }
+
+                        val activeDraft = resumedWarehouseItem
+                        if (activeDraft != null) {
+                            UniversalFileEditorDialog(
+                                fileName = activeDraft.title,
+                                filePath = activeDraft.targetPath.ifBlank { activeDraft.title },
+                                initialBytes = activeDraft.payloadContent.toByteArray(Charsets.UTF_8),
+                                allowRemoteCommit = false,
+                                repoFullNameHint = activeDraft.repoFullName,
+                                branchHint = activeDraft.branch,
+                                onDismiss = { resumedWarehouseItem = null },
+                                onSaveBytes = { newBytes, msg ->
+                                    val updatedText = newBytes.toString(Charsets.UTF_8)
+                                    appViewModel.saveToWarehouse(
+                                        title = activeDraft.title,
+                                        category = activeDraft.category,
+                                        repoFullName = activeDraft.repoFullName,
+                                        branch = activeDraft.branch,
+                                        targetPath = activeDraft.targetPath,
+                                        payloadContent = updatedText,
+                                        commitMessage = msg,
+                                        existingId = activeDraft.id
+                                    )
+                                    toastController.showSuccess("Draf ${activeDraft.title} diperbarui di Gudang Proyek")
+                                    resumedWarehouseItem = null
+                                }
+                            )
+                        }
+
+                        if (showCacheWarningDialog) {
+                            SmartCacheWarningDialog(
+                                currentBytes = previewCacheBytes,
+                                limitMb = appConfig.previewCacheLimitMb,
+                                onClearNow = {
+                                    appViewModel.clearPreviewCache { freed ->
+                                        toastController.showSuccess("Temporary cache dibersihkan (${formatCacheBytesReadable(freed)})")
+                                    }
+                                },
+                                onLater = { appViewModel.dismissCacheWarningDialog() }
+                            )
+                        }
+
+                        if (showExitConfirmDialog) {
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { showExitConfirmDialog = false },
+                                title = { androidx.compose.material3.Text("Keluar dari AlisaGit?") },
+                                text = {
+                                    val cacheNote = if (previewCacheBytes > 0L) {
+                                        "Temporary cache pratinjau (${formatCacheBytesReadable(previewCacheBytes)}) akan dibersihkan otomatis saat keluar."
+                                    } else {
+                                        "Apakah kamu yakin ingin menutup aplikasi AlisaGit?"
+                                    }
+                                    androidx.compose.material3.Text(cacheNote)
+                                },
+                                confirmButton = {
+                                    androidx.compose.material3.TextButton(
+                                        onClick = {
+                                            showExitConfirmDialog = false
+                                            appViewModel.clearPreviewCacheSynchronously()
+                                            finish()
+                                        }
+                                    ) {
+                                        androidx.compose.material3.Text("Keluar")
+                                    }
+                                },
+                                dismissButton = {
+                                    androidx.compose.material3.TextButton(
+                                        onClick = { showExitConfirmDialog = false }
+                                    ) {
+                                        androidx.compose.material3.Text("Batal")
                                     }
                                 }
                             )

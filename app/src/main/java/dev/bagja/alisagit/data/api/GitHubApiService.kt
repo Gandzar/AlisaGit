@@ -24,6 +24,11 @@ interface GitHubApiService {
         @Header("Authorization") auth: String
     ): RateLimitResponse
 
+    @GET("rate_limit")
+    suspend fun getRateLimitResponse(
+        @Header("Authorization") auth: String
+    ): Response<RateLimitResponse>
+
     @GET("user/repos")
     suspend fun getRepositories(
         @Header("Authorization") auth: String,

@@ -39,6 +39,7 @@ import dev.bagja.alisagit.util.ExplorerCategoryFilter
 import dev.bagja.alisagit.util.ExplorerFileActionUtils
 import dev.bagja.alisagit.util.ExplorerSortMode
 import dev.bagja.alisagit.util.RepoTreeUtils
+import dev.bagja.alisagit.util.SmartCacheManager
 import dev.bagja.alisagit.util.UploadBatchItem
 import dev.bagja.alisagit.util.UploadConflictDecision
 import dev.bagja.alisagit.util.ZipExtractor
@@ -101,6 +102,12 @@ fun RepoExplorerScreen(
     var showCreateFileDialog by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var editingTarget by remember { mutableStateOf<Pair<RepoContentItem, ByteArray>?>(null) }
+    var editingQuickPreviewNotice by remember { mutableStateOf<String?>(null) }
+    var editingLocalPreviewFile by remember { mutableStateOf<File?>(null) }
+    var largeFileCandidate by remember { mutableStateOf<Pair<GitHubRepo, RepoContentItem>?>(null) }
+    var isDownloadingLargeRaw by remember { mutableStateOf(false) }
+    var largeRawPercent by remember { mutableStateOf(0) }
+    var largeRawDownloadedBytes by remember { mutableStateOf(0L) }
     var isSavingEditor by remember { mutableStateOf(false) }
 
     var itemToDelete by remember { mutableStateOf<RepoContentItem?>(null) }
@@ -185,6 +192,12 @@ fun RepoExplorerScreen(
     }
 
     fun openItemInUniversalEditor(repo: GitHubRepo, item: RepoContentItem) {
+        if (item.size > SmartCacheManager.LARGE_FILE_THRESHOLD_BYTES) {
+            largeFileCandidate = repo to item
+            return
+        }
+        editingQuickPreviewNotice = null
+        editingLocalPreviewFile = null
         coroutineScope.launch {
             toastController.showProgress("Mengunduh ${item.name}...", 25, ZipExtractor.formatSize(item.size))
             appViewModel.updateExplorerOperationProgress(
@@ -2014,7 +2027,18 @@ fun RepoExplorerScreen(
                     showRunWorkflowDialog = true
                 }
             } else null,
-            onDismiss = { if (!isSavingEditor) editingTarget = null },
+            onDismiss = {
+                if (!isSavingEditor) {
+                    editingTarget = null
+                    editingQuickPreviewNotice = null
+                    editingLocalPreviewFile = null
+                }
+            },
+            quickPreviewNotice = editingQuickPreviewNotice,
+            repoFullNameHint = selectedRepo?.fullName.orEmpty(),
+            branchHint = selectedBranch,
+            localPreviewFile = editingLocalPreviewFile,
+            onCacheUpdated = { appViewModel.refreshPreviewCacheBytes(checkWarning = true) },
             onSaveBytes = { updatedBytes, msg ->
                 isSavingEditor = true
                 val encoded = Base64.encodeToString(updatedBytes, Base64.NO_WRAP)
@@ -2033,6 +2057,8 @@ fun RepoExplorerScreen(
                             onSuccess = {
                                 isSavingEditor = false
                                 editingTarget = null
+                                editingQuickPreviewNotice = null
+                                editingLocalPreviewFile = null
                                 toastController.showSuccess("File ${targetItem.name} berhasil disimpan!")
                                 appViewModel.refreshCurrentExplorerFolder()
                             },
@@ -2043,6 +2069,97 @@ fun RepoExplorerScreen(
                         )
                     }
                 }
+            }
+        )
+    }
+
+    // Large File (> 1 MB) 3-option handler
+    val activeLargePair = largeFileCandidate
+    if (activeLargePair != null) {
+        val (lRepo, lItem) = activeLargePair
+        val rawUrl = GitHubLinkBuilder.rawUrl(lRepo.fullName, selectedBranch, lItem.path, lItem.downloadUrl)
+        val authHeader = repository.token.value?.takeIf { it.isNotBlank() }?.let { "Bearer $it" }
+        LargeFileChoiceDialog(
+            fileName = lItem.name,
+            fileSizeBytes = lItem.size,
+            isDownloading = isDownloadingLargeRaw,
+            progressPercent = largeRawPercent,
+            downloadedBytes = largeRawDownloadedBytes,
+            onQuickPreview500Kb = {
+                isDownloadingLargeRaw = true
+                largeRawPercent = 30
+                coroutineScope.launch {
+                    SmartCacheManager.fetchQuickPreviewBytes(rawUrl, authHeader).fold(
+                        onSuccess = { previewBytes ->
+                            isDownloadingLargeRaw = false
+                            largeFileCandidate = null
+                            editingLocalPreviewFile = null
+                            editingQuickPreviewNotice = "Pratinjau Cepat 500 KB pertama (tanpa syntax highlight) — total file ${formatCacheBytesReadable(lItem.size)}"
+                            editingTarget = lItem to previewBytes
+                        },
+                        onFailure = { err ->
+                            isDownloadingLargeRaw = false
+                            toastController.showError(err.localizedMessage ?: "Gagal memuat pratinjau cepat")
+                        }
+                    )
+                }
+            },
+            onDownloadAndOpenRaw = {
+                isDownloadingLargeRaw = true
+                largeRawPercent = 0
+                largeRawDownloadedBytes = 0L
+                coroutineScope.launch {
+                    val dir = SmartCacheManager.getSubDir(context, "raw_preview")
+                    val safeName = lItem.name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                    val cacheFile = File(dir, "${lRepo.name}_${safeName}")
+                    SmartCacheManager.streamUrlToCacheFile(
+                        url = rawUrl,
+                        authHeader = authHeader,
+                        targetFile = cacheFile,
+                        expectedBytes = lItem.size,
+                        onProgress = { dl, _, pct ->
+                            largeRawDownloadedBytes = dl
+                            largeRawPercent = pct
+                        }
+                    ).fold(
+                        onSuccess = { file ->
+                            isDownloadingLargeRaw = false
+                            largeFileCandidate = null
+                            appViewModel.refreshPreviewCacheBytes(checkWarning = true)
+                            val ext = lItem.name.substringAfterLast('.', "").lowercase()
+                            val isMediaOrZip = ext in setOf("zip", "apk", "jar", "png", "jpg", "jpeg", "webp", "gif", "bmp", "mp4", "mkv", "webm", "3gp", "mov", "avi")
+                            val openBytes = if (isMediaOrZip) {
+                                ByteArray(0)
+                            } else {
+                                runCatching {
+                                    file.inputStream().use { inp ->
+                                        val cap = minOf(file.length(), 1024L * 1024L).toInt()
+                                        val buf = ByteArray(cap)
+                                        val n = inp.read(buf)
+                                        if (n > 0) buf.copyOf(n) else ByteArray(0)
+                                    }
+                                }.getOrDefault(ByteArray(0))
+                            }
+                            editingLocalPreviewFile = file
+                            editingQuickPreviewNotice = if (!isMediaOrZip && file.length() > 1024L * 1024L) {
+                                "Diunduh via Raw ke cache (${formatCacheBytesReadable(file.length())}) • menampilkan 1 MB pertama agar anti-lag."
+                            } else null
+                            editingTarget = lItem to openBytes
+                        },
+                        onFailure = { err ->
+                            isDownloadingLargeRaw = false
+                            toastController.showError(err.localizedMessage ?: "Gagal mengunduh via Raw")
+                        }
+                    )
+                }
+            },
+            onDownloadToDeviceOrCancel = {
+                largeFileCandidate = null
+                isDownloadingLargeRaw = false
+                toastController.showInfo("Buka menu titik tiga file → Unduh ke perangkat untuk download penuh.")
+            },
+            onDismiss = {
+                if (!isDownloadingLargeRaw) largeFileCandidate = null
             }
         )
     }

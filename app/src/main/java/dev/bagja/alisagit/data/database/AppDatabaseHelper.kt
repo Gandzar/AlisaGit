@@ -97,7 +97,10 @@ data class AppConfigEntity(
     val turboBufferSizeKb: Int = 256,
     val mainMenuMode: String = "list",
     val enableMenuDragDrop: Boolean = false,
-    val mainMenuOrderCsv: String = ""
+    val mainMenuOrderCsv: String = "",
+    val previewCacheLimitMb: Int = 100,
+    val editorSearchHistoryCsv: String = "",
+    val editorWordWrapDefault: Boolean = true
 ) {
     val fsVisibleTabKeys: Set<String>
         get() = fsVisibleTabsCsv
@@ -144,11 +147,32 @@ data class NetworkLogRecord(
     val timestamp: Long = System.currentTimeMillis()
 )
 
+enum class WarehouseCategory(val badgeLabel: String) {
+    EDIT_CODE("EDIT KODE"),
+    PENDING_UPLOAD("UPLOAD TERTUNDA"),
+    STAGING("STAGING"),
+    ZIP_REVIEW("ZIP REVIEW"),
+    COMMIT_DRAFT("DRAF COMMIT")
+}
+
+data class WarehouseItem(
+    val id: Long = 0,
+    val title: String,
+    val category: WarehouseCategory,
+    val repoFullName: String = "",
+    val branch: String = "main",
+    val targetPath: String = "",
+    val contentPreview: String = "",
+    val payloadContent: String = "",
+    val commitMessage: String = "",
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
 class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
 
     companion object {
         const val DATABASE_NAME = "kruzenlab_backend.db"
-        const val DATABASE_VERSION = 19
+        const val DATABASE_VERSION = 20
         private val gson = Gson()
 
         private const val TABLE_CONFIG = "app_config"
@@ -236,6 +260,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         private const val COL_MAIN_MENU_MODE = "main_menu_mode"
         private const val COL_ENABLE_MENU_DRAG_DROP = "enable_menu_drag_drop"
         private const val COL_MAIN_MENU_ORDER_CSV = "main_menu_order_csv"
+        private const val COL_PREVIEW_CACHE_LIMIT_MB = "preview_cache_limit_mb"
+        private const val COL_EDITOR_SEARCH_HISTORY_CSV = "editor_search_history_csv"
+        private const val COL_EDITOR_WORD_WRAP_DEFAULT = "editor_word_wrap_default"
 
         private const val TABLE_ACCOUNTS = "saved_accounts"
         private const val COL_ACC_LOGIN = "login"
@@ -308,6 +335,18 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         private const val COL_ST_MODIFIED = "is_modified"
         private const val COL_ST_UPDATED_AT = "updated_at"
 
+        private const val TABLE_WAREHOUSE = "project_warehouse"
+        private const val COL_PW_ID = "id"
+        private const val COL_PW_TITLE = "title"
+        private const val COL_PW_CATEGORY = "category"
+        private const val COL_PW_REPO = "repo_full_name"
+        private const val COL_PW_BRANCH = "branch"
+        private const val COL_PW_PATH = "target_path"
+        private const val COL_PW_PREVIEW = "content_preview"
+        private const val COL_PW_PAYLOAD = "payload_content"
+        private const val COL_PW_COMMIT_MSG = "commit_message"
+        private const val COL_PW_UPDATED_AT = "updated_at"
+
         @Volatile
         private var instance: AppDatabaseHelper? = null
 
@@ -354,6 +393,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
     private val _modifiedStagedPaths = MutableStateFlow<Set<String>>(emptySet())
     val modifiedStagedPaths: StateFlow<Set<String>> = _modifiedStagedPaths.asStateFlow()
 
+    private val _warehouseItems = MutableStateFlow<List<WarehouseItem>>(emptyList())
+    val warehouseItems: StateFlow<List<WarehouseItem>> = _warehouseItems.asStateFlow()
+
     init {
         loadConfigSynchronously()
         refreshLogsSynchronously()
@@ -364,6 +406,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         refreshWebhooksSynchronously()
         refreshUpstreamsSynchronously()
         refreshStagedFilesSynchronously()
+        refreshWarehouseSynchronously()
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -453,7 +496,10 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                 $COL_TURBO_BUFFER_KB INTEGER DEFAULT 256,
                 $COL_MAIN_MENU_MODE TEXT DEFAULT 'list',
                 $COL_ENABLE_MENU_DRAG_DROP INTEGER DEFAULT 0,
-                $COL_MAIN_MENU_ORDER_CSV TEXT DEFAULT ''
+                $COL_MAIN_MENU_ORDER_CSV TEXT DEFAULT '',
+                $COL_PREVIEW_CACHE_LIMIT_MB INTEGER DEFAULT 100,
+                $COL_EDITOR_SEARCH_HISTORY_CSV TEXT DEFAULT '',
+                $COL_EDITOR_WORD_WRAP_DEFAULT INTEGER DEFAULT 1
             )
             """.trimIndent()
         )
@@ -507,6 +553,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         createWebhooksTable(db)
         createUpstreamsTable(db)
         createStagingFilesTable(db)
+        createWarehouseTable(db)
 
         val initialValues = ContentValues().apply {
             put(COL_ID, 1)
@@ -593,6 +640,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_MAIN_MENU_MODE, "list")
             put(COL_ENABLE_MENU_DRAG_DROP, 0)
             put(COL_MAIN_MENU_ORDER_CSV, "")
+            put(COL_PREVIEW_CACHE_LIMIT_MB, 100)
+            put(COL_EDITOR_SEARCH_HISTORY_CSV, "")
+            put(COL_EDITOR_WORD_WRAP_DEFAULT, 1)
         }
         db.insertWithOnConflict(TABLE_CONFIG, null, initialValues, SQLiteDatabase.CONFLICT_IGNORE)
     }
@@ -671,6 +721,25 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                 $COL_ST_SELECTED INTEGER DEFAULT 1,
                 $COL_ST_MODIFIED INTEGER DEFAULT 0,
                 $COL_ST_UPDATED_AT INTEGER DEFAULT 0
+            )
+            """.trimIndent()
+        )
+    }
+
+    private fun createWarehouseTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_WAREHOUSE (
+                $COL_PW_ID INTEGER PRIMARY KEY AUTOINCREMENT,
+                $COL_PW_TITLE TEXT NOT NULL,
+                $COL_PW_CATEGORY TEXT NOT NULL,
+                $COL_PW_REPO TEXT DEFAULT '',
+                $COL_PW_BRANCH TEXT DEFAULT 'main',
+                $COL_PW_PATH TEXT DEFAULT '',
+                $COL_PW_PREVIEW TEXT DEFAULT '',
+                $COL_PW_PAYLOAD TEXT DEFAULT '',
+                $COL_PW_COMMIT_MSG TEXT DEFAULT '',
+                $COL_PW_UPDATED_AT INTEGER DEFAULT 0
             )
             """.trimIndent()
         )
@@ -819,6 +888,12 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_MENU_DRAG_DROP, "INTEGER DEFAULT 0")
             ensureTableColumn(db, TABLE_CONFIG, COL_MAIN_MENU_ORDER_CSV, "TEXT DEFAULT ''")
         }
+        if (oldVersion < 20) {
+            ensureTableColumn(db, TABLE_CONFIG, COL_PREVIEW_CACHE_LIMIT_MB, "INTEGER DEFAULT 100")
+            ensureTableColumn(db, TABLE_CONFIG, COL_EDITOR_SEARCH_HISTORY_CSV, "TEXT DEFAULT ''")
+            ensureTableColumn(db, TABLE_CONFIG, COL_EDITOR_WORD_WRAP_DEFAULT, "INTEGER DEFAULT 1")
+            createWarehouseTable(db)
+        }
     }
 
     private fun android.database.Cursor.getIntOrDefault(col: String, default: Int): Int {
@@ -953,7 +1028,10 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                     turboBufferSizeKb = cursor.getIntOrDefault(COL_TURBO_BUFFER_KB, 256).coerceIn(64, 512),
                     mainMenuMode = cursor.getStringOrDefault(COL_MAIN_MENU_MODE, "list"),
                     enableMenuDragDrop = cursor.getIntOrDefault(COL_ENABLE_MENU_DRAG_DROP, 0) == 1,
-                    mainMenuOrderCsv = cursor.getStringOrDefault(COL_MAIN_MENU_ORDER_CSV, "")
+                    mainMenuOrderCsv = cursor.getStringOrDefault(COL_MAIN_MENU_ORDER_CSV, ""),
+                    previewCacheLimitMb = cursor.getIntOrDefault(COL_PREVIEW_CACHE_LIMIT_MB, 100).coerceIn(25, 2048),
+                    editorSearchHistoryCsv = cursor.getStringOrDefault(COL_EDITOR_SEARCH_HISTORY_CSV, ""),
+                    editorWordWrapDefault = cursor.getIntOrDefault(COL_EDITOR_WORD_WRAP_DEFAULT, 1) == 1
                 )
                 _configState.value = entity
             }
@@ -1057,6 +1135,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_MAIN_MENU_MODE, normalized.mainMenuMode.ifBlank { "list" })
             put(COL_ENABLE_MENU_DRAG_DROP, if (normalized.enableMenuDragDrop) 1 else 0)
             put(COL_MAIN_MENU_ORDER_CSV, normalized.mainMenuOrderCsv)
+            put(COL_PREVIEW_CACHE_LIMIT_MB, normalized.previewCacheLimitMb.coerceIn(25, 2048))
+            put(COL_EDITOR_SEARCH_HISTORY_CSV, normalized.editorSearchHistoryCsv)
+            put(COL_EDITOR_WORD_WRAP_DEFAULT, if (normalized.editorWordWrapDefault) 1 else 0)
         }
         val rows = db.update(TABLE_CONFIG, values, "$COL_ID = 1", null)
         if (rows == 0) {
@@ -1700,5 +1781,83 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             runCatching { stagingWorkspaceDir().deleteRecursively() }
             replaceAllStagedFiles(emptyList(), emptySet())
         }
+    }
+
+    // ==================== GUDANG PROYEK (PROJECT WAREHOUSE) ====================
+
+    private fun refreshWarehouseSynchronously() {
+        try {
+            val db = readableDatabase
+            createWarehouseTable(db)
+            val list = mutableListOf<WarehouseItem>()
+            db.rawQuery(
+                "SELECT * FROM $TABLE_WAREHOUSE ORDER BY $COL_PW_UPDATED_AT DESC",
+                null
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val catRaw = cursor.getStringOrDefault(COL_PW_CATEGORY, WarehouseCategory.EDIT_CODE.name)
+                    val category = runCatching { WarehouseCategory.valueOf(catRaw) }
+                        .getOrDefault(WarehouseCategory.EDIT_CODE)
+                    list.add(
+                        WarehouseItem(
+                            id = cursor.getLong(cursor.getColumnIndexOrThrow(COL_PW_ID)),
+                            title = cursor.getStringOrDefault(COL_PW_TITLE, "Draf"),
+                            category = category,
+                            repoFullName = cursor.getStringOrDefault(COL_PW_REPO, ""),
+                            branch = cursor.getStringOrDefault(COL_PW_BRANCH, "main"),
+                            targetPath = cursor.getStringOrDefault(COL_PW_PATH, ""),
+                            contentPreview = cursor.getStringOrDefault(COL_PW_PREVIEW, ""),
+                            payloadContent = cursor.getStringOrDefault(COL_PW_PAYLOAD, ""),
+                            commitMessage = cursor.getStringOrDefault(COL_PW_COMMIT_MSG, ""),
+                            updatedAt = cursor.getLong(cursor.getColumnIndexOrThrow(COL_PW_UPDATED_AT))
+                        )
+                    )
+                }
+            }
+            _warehouseItems.value = list
+        } catch (_: Exception) {
+            _warehouseItems.value = emptyList()
+        }
+    }
+
+    suspend fun insertWarehouseItem(item: WarehouseItem): Long = withContext(Dispatchers.IO) {
+        val db = writableDatabase
+        createWarehouseTable(db)
+        val now = System.currentTimeMillis()
+        val values = ContentValues().apply {
+            put(COL_PW_TITLE, item.title.ifBlank { item.targetPath.substringAfterLast('/').ifBlank { "Draf Proyek" } })
+            put(COL_PW_CATEGORY, item.category.name)
+            put(COL_PW_REPO, item.repoFullName)
+            put(COL_PW_BRANCH, item.branch.ifBlank { "main" })
+            put(COL_PW_PATH, item.targetPath)
+            put(COL_PW_PREVIEW, item.contentPreview.take(280))
+            put(COL_PW_PAYLOAD, item.payloadContent)
+            put(COL_PW_COMMIT_MSG, item.commitMessage)
+            put(COL_PW_UPDATED_AT, now)
+        }
+        val rowId = if (item.id > 0L) {
+            val updated = db.update(TABLE_WAREHOUSE, values, "$COL_PW_ID = ?", arrayOf(item.id.toString()))
+            if (updated > 0) item.id else db.insert(TABLE_WAREHOUSE, null, values)
+        } else {
+            db.insert(TABLE_WAREHOUSE, null, values)
+        }
+        refreshWarehouseSynchronously()
+        rowId
+    }
+
+    suspend fun deleteWarehouseItem(id: Long) = withContext(Dispatchers.IO) {
+        try {
+            val db = writableDatabase
+            db.delete(TABLE_WAREHOUSE, "$COL_PW_ID = ?", arrayOf(id.toString()))
+            refreshWarehouseSynchronously()
+        } catch (_: Exception) {}
+    }
+
+    suspend fun clearWarehouseItems() = withContext(Dispatchers.IO) {
+        try {
+            val db = writableDatabase
+            db.delete(TABLE_WAREHOUSE, null, null)
+            refreshWarehouseSynchronously()
+        } catch (_: Exception) {}
     }
 }

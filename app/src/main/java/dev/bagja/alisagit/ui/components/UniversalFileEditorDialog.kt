@@ -44,7 +44,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.bagja.alisagit.data.database.AppDatabaseHelper
+import dev.bagja.alisagit.data.database.WarehouseCategory
+import dev.bagja.alisagit.data.database.WarehouseItem
 import dev.bagja.alisagit.ui.theme.*
+import dev.bagja.alisagit.util.SmartCacheManager
 import dev.bagja.alisagit.util.ZipExtractor
 import dev.bagja.alisagit.util.ZipInspectEntry
 import kotlinx.coroutines.Dispatchers
@@ -66,7 +69,9 @@ private enum class EditorMode {
     TREE_KV,
     MARKDOWN_PREVIEW,
     BINARY_ARCHIVE,
+    LAZY_ZIP,
     MEDIA_IMAGE,
+    MEDIA_VIDEO,
     MEDIA_AUDIO
 }
 
@@ -81,15 +86,23 @@ fun UniversalFileEditorDialog(
     remoteRawUrl: String? = null,
     onRunWorkflow: (() -> Unit)? = null,
     onDismiss: () -> Unit,
-    onSaveBytes: (newBytes: ByteArray, commitMessage: String) -> Unit
+    onSaveBytes: (newBytes: ByteArray, commitMessage: String) -> Unit,
+    quickPreviewNotice: String? = null,
+    repoFullNameHint: String = "",
+    branchHint: String = "main",
+    localPreviewFile: File? = null,
+    onCacheUpdated: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val palette = LocalKruzenPalette.current
     val toastController = LocalToastController.current
-    val appConfig by remember { AppDatabaseHelper.getInstance(context).configState }.collectAsState()
+    val dbHelper = remember { AppDatabaseHelper.getInstance(context) }
+    val appConfig by dbHelper.configState.collectAsState()
     val ext = remember(fileName) { fileName.substringAfterLast('.', "").lowercase() }
 
     val isImageExt = remember(ext) { ext in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp") }
+    val isVideoExt = remember(ext) { ext in setOf("mp4", "mkv", "webm", "3gp", "mov", "avi") }
     val isAudioExt = remember(ext) { ext in setOf("mp3", "wav", "ogg", "m4a", "aac", "flac") }
     val isArchiveExt = remember(ext) { ext in setOf("zip", "apk", "jar", "aab", "aar") }
     val isJsonExt = remember(ext) { ext == "json" }
@@ -97,7 +110,7 @@ fun UniversalFileEditorDialog(
     val isMarkdownExt = remember(ext) { ext == "md" || ext == "markdown" }
 
     val looksBinary = remember(initialBytes, ext) {
-        if (isImageExt || isAudioExt || isArchiveExt) return@remember true
+        if (isImageExt || isVideoExt || isAudioExt || isArchiveExt) return@remember true
         if (ext in setOf("so", "dex", "class", "bin", "pdf", "ttf", "otf", "woff", "woff2", "exe", "dll", "ico")) {
             return@remember true
         }
@@ -112,10 +125,11 @@ fun UniversalFileEditorDialog(
     }
 
     var workingBytes by remember(initialBytes) { mutableStateOf(initialBytes) }
+    val initialTextSnapshot = remember(initialBytes, looksBinary) {
+        if (looksBinary) "" else initialBytes.toString(Charsets.UTF_8)
+    }
     var textBuffer by remember(initialBytes) {
-        mutableStateOf(
-            if (looksBinary) "" else initialBytes.toString(Charsets.UTF_8)
-        )
+        mutableStateOf(initialTextSnapshot)
     }
     var forcedTextEdit by remember { mutableStateOf(false) }
 
@@ -123,7 +137,9 @@ fun UniversalFileEditorDialog(
         mutableStateOf(
             when {
                 isImageExt -> EditorMode.MEDIA_IMAGE
+                isVideoExt -> EditorMode.MEDIA_VIDEO
                 isAudioExt -> EditorMode.MEDIA_AUDIO
+                isArchiveExt && localPreviewFile != null -> EditorMode.LAZY_ZIP
                 isArchiveExt || looksBinary -> EditorMode.BINARY_ARCHIVE
                 else -> EditorMode.CODE
             }
@@ -136,12 +152,43 @@ fun UniversalFileEditorDialog(
     var showFindReplace by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
     var replaceQuery by remember { mutableStateOf("") }
-    val isLargeText = remember(initialBytes) { initialBytes.size > 100 * 1024 }
-    var wordWrap by remember(isLargeText, appConfig.useFastHighSpeedEditor) {
-        mutableStateOf(!(appConfig.useFastHighSpeedEditor && isLargeText))
+    val isLargeText = remember(initialBytes, quickPreviewNotice) {
+        initialBytes.size > 100 * 1024 || quickPreviewNotice != null
+    }
+    var wordWrap by remember(isLargeText, appConfig.useFastHighSpeedEditor, appConfig.editorWordWrapDefault) {
+        mutableStateOf(
+            if (appConfig.useFastHighSpeedEditor && isLargeText) false else appConfig.editorWordWrapDefault
+        )
     }
     var showSyntaxPreview by remember { mutableStateOf(false) }
     var fastEditorFlushProvider by remember { mutableStateOf<(() -> String)?>(null) }
+    var showFullscreenEditor by remember { mutableStateOf(false) }
+    var showAntiCancelConfirm by remember { mutableStateOf(false) }
+
+    fun getCurrentText(): String {
+        return if (activeMode == EditorMode.CODE && appConfig.useFastHighSpeedEditor) {
+            fastEditorFlushProvider?.invoke() ?: textBuffer
+        } else {
+            textBuffer
+        }
+    }
+
+    fun hasUnsavedChanges(): Boolean {
+        return if (!looksBinary || forcedTextEdit) {
+            getCurrentText() != initialTextSnapshot
+        } else {
+            !workingBytes.contentEquals(initialBytes)
+        }
+    }
+
+    fun requestCloseEditor() {
+        if (isSaving) return
+        if (hasUnsavedChanges()) {
+            showAntiCancelConfirm = true
+        } else {
+            onDismiss()
+        }
+    }
 
     val replaceBinaryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -161,7 +208,7 @@ fun UniversalFileEditorDialog(
     }
 
     Dialog(
-        onDismissRequest = { if (!isSaving) onDismiss() },
+        onDismissRequest = { requestCloseEditor() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         ModalToastOverlay()
@@ -228,11 +275,45 @@ fun UniversalFileEditorDialog(
                         )
                     }
 
+                    if (!looksBinary || forcedTextEdit) {
+                        IconButton(
+                            onClick = {
+                                textBuffer = getCurrentText()
+                                showFullscreenEditor = true
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("open_fullscreen_editor_btn")
+                        ) {
+                            Icon(
+                                Icons.Default.Fullscreen,
+                                contentDescription = "Mode Penuh (MT Manager)",
+                                tint = palette.dark
+                            )
+                        }
+                    }
+
                     IconButton(
-                        onClick = { if (!isSaving) onDismiss() },
-                        modifier = Modifier.size(34.dp)
+                        onClick = { requestCloseEditor() },
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(Icons.Default.Close, contentDescription = "Tutup Editor", tint = palette.textDark)
+                    }
+                }
+
+                if (!quickPreviewNotice.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = quickPreviewNotice,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
                     }
                 }
 
@@ -431,11 +512,55 @@ fun UniversalFileEditorDialog(
                         }
 
                         EditorMode.MEDIA_IMAGE -> {
-                            MediaImagePane(bytes = workingBytes)
+                            val cachedImgFile = remember(workingBytes, fileName) {
+                                localPreviewFile?.takeIf { it.exists() } ?: run {
+                                    val dir = SmartCacheManager.getSubDir(context, "images")
+                                    val f = File(dir, "img_${fileName.hashCode()}_${workingBytes.size}.$ext")
+                                    if (!f.exists()) runCatching { f.writeBytes(workingBytes) }
+                                    f
+                                }
+                            }
+                            AlisaPhotoViewerPane(
+                                imageFile = cachedImgFile,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        EditorMode.MEDIA_VIDEO -> {
+                            val cachedVideoFile = remember(workingBytes, fileName) {
+                                localPreviewFile?.takeIf { it.exists() } ?: run {
+                                    val dir = SmartCacheManager.getSubDir(context, "videos")
+                                    val f = File(dir, "vid_${fileName.hashCode()}_${workingBytes.size}.$ext")
+                                    if (!f.exists()) runCatching { f.writeBytes(workingBytes) }
+                                    f
+                                }
+                            }
+                            AlisaVideoPlayerPane(
+                                videoUri = Uri.fromFile(cachedVideoFile),
+                                title = fileName,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
 
                         EditorMode.MEDIA_AUDIO -> {
                             MediaAudioPane(fileName = fileName, bytes = workingBytes)
+                        }
+
+                        EditorMode.LAZY_ZIP -> {
+                            val cachedZip = remember(workingBytes, fileName, localPreviewFile) {
+                                localPreviewFile?.takeIf { it.exists() } ?: run {
+                                    val dir = SmartCacheManager.getSubDir(context, "zips")
+                                    val f = File(dir, "zip_${fileName.hashCode()}_${workingBytes.size}.zip")
+                                    if (!f.exists()) runCatching { f.writeBytes(workingBytes) }
+                                    f
+                                }
+                            }
+                            AlisaLazyZipReviewerPane(
+                                zipFile = cachedZip,
+                                onCacheChanged = { onCacheUpdated?.invoke() },
+                                onNotify = { toastController.showInfo(it) },
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
 
                         EditorMode.BINARY_ARCHIVE -> {
@@ -474,7 +599,7 @@ fun UniversalFileEditorDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { if (!isSaving) onDismiss() },
+                        onClick = { requestCloseEditor() },
                         enabled = !isSaving,
                         colors = palette.outlinedActionColors(),
                         border = palette.outlinedActionBorder(enabled = !isSaving),
@@ -521,6 +646,91 @@ fun UniversalFileEditorDialog(
                 }
             }
         }
+    }
+
+    if (showFullscreenEditor) {
+        FullscreenCodeEditorOverlay(
+            filePath = filePath,
+            initialText = textBuffer,
+            initialWordWrap = wordWrap,
+            searchHistoryCsv = appConfig.editorSearchHistoryCsv,
+            onRecordSearchHistory = { q ->
+                scope.launch {
+                    val latest = dbHelper.configState.value
+                    val existing = latest.editorSearchHistoryCsv
+                        .split('\n').map { it.trim() }.filter { it.isNotEmpty() && it != q.trim() }
+                    val next = (listOf(q.trim()) + existing).take(12).joinToString("\n")
+                    dbHelper.saveConfig(latest.copy(editorSearchHistoryCsv = next))
+                }
+            },
+            onWordWrapDefaultChanged = { enabled ->
+                wordWrap = enabled
+                scope.launch {
+                    val latest = dbHelper.configState.value
+                    dbHelper.saveConfig(latest.copy(editorWordWrapDefault = enabled))
+                }
+            },
+            onSave = { updated ->
+                textBuffer = updated
+                onSaveBytes(updated.toByteArray(Charsets.UTF_8), commitMessage.ifBlank { "Update $fileName" })
+            },
+            onSaveAs = { _, updated ->
+                textBuffer = updated
+                onSaveBytes(updated.toByteArray(Charsets.UTF_8), commitMessage.ifBlank { "Save as $fileName" })
+            },
+            onReload = { initialTextSnapshot },
+            onCloseWithUnsaved = { currentText ->
+                textBuffer = currentText
+                showFullscreenEditor = false
+                showAntiCancelConfirm = true
+            },
+            onNotify = { msg -> toastController.showInfo(msg) },
+            onExitFullscreen = { latestText ->
+                textBuffer = latestText
+                showFullscreenEditor = false
+            }
+        )
+    }
+
+    if (showAntiCancelConfirm) {
+        AntiCancelConfirmDialog(
+            title = "Perubahan Belum Disimpan",
+            message = "File $fileName memiliki perubahan yang belum disimpan. Simpan sekarang, arsipkan ke Gudang Proyek, atau buang?",
+            onSave = {
+                showAntiCancelConfirm = false
+                val finalBytes = if (!looksBinary || forcedTextEdit) {
+                    getCurrentText().toByteArray(Charsets.UTF_8)
+                } else {
+                    workingBytes
+                }
+                onSaveBytes(finalBytes, commitMessage.ifBlank { "Update $fileName" })
+            },
+            onSaveToWarehouse = {
+                showAntiCancelConfirm = false
+                val payload = if (!looksBinary || forcedTextEdit) getCurrentText() else ""
+                scope.launch {
+                    dbHelper.insertWarehouseItem(
+                        WarehouseItem(
+                            title = fileName,
+                            category = if (isArchiveExt) WarehouseCategory.ZIP_REVIEW else WarehouseCategory.EDIT_CODE,
+                            repoFullName = repoFullNameHint,
+                            branch = branchHint,
+                            targetPath = filePath,
+                            contentPreview = payload.take(240),
+                            payloadContent = payload,
+                            commitMessage = commitMessage
+                        )
+                    )
+                    toastController.showSuccess("$fileName disimpan ke Gudang Proyek")
+                    onDismiss()
+                }
+            },
+            onDiscard = {
+                showAntiCancelConfirm = false
+                onDismiss()
+            },
+            onDismiss = { showAntiCancelConfirm = false }
+        )
     }
 }
 

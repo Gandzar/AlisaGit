@@ -335,6 +335,40 @@ class GitHubRepository(private val context: Context) {
         } catch (_: Exception) {}
     }
 
+    sealed class TokenPingResult {
+        data object Valid : TokenPingResult()
+        data object Expired : TokenPingResult()
+        data object Skipped : TokenPingResult()
+        data class NetworkError(val code: Int?, val message: String) : TokenPingResult()
+    }
+
+    suspend fun pingTokenRateLimit(): TokenPingResult = withContext(Dispatchers.IO) {
+        val currentToken = _token.value
+        if (_isDemoMode.value || currentToken.isNullOrBlank()) {
+            return@withContext TokenPingResult.Skipped
+        }
+        try {
+            val resp = api.getRateLimitResponse("Bearer $currentToken")
+            when (resp.code()) {
+                200 -> {
+                    resp.body()?.resources?.core?.let { core ->
+                        _rateLimit.value = RateLimitInfo(
+                            limit = core.limit,
+                            remaining = core.remaining,
+                            resetTimeEpochSeconds = core.reset,
+                            used = core.used
+                        )
+                    }
+                    TokenPingResult.Valid
+                }
+                401 -> TokenPingResult.Expired
+                else -> TokenPingResult.NetworkError(resp.code(), resp.message())
+            }
+        } catch (e: Exception) {
+            TokenPingResult.NetworkError(null, e.message ?: "Network error")
+        }
+    }
+
     suspend fun getRepositories(forceFull: Boolean = false): Result<List<GitHubRepo>> {
         return getRepositoriesIncremental(forceFull = forceFull).map { it.items }
     }

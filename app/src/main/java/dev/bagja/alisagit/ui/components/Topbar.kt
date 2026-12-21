@@ -58,7 +58,9 @@ fun AlisaGitTopAppBar(
     modifier: Modifier = Modifier,
     isCompactLandscape: Boolean = false,
     enableLongPressFullscreen: Boolean = true,
-    onToggleFullScreen: (() -> Unit)? = null
+    onToggleFullScreen: (() -> Unit)? = null,
+    warehouseCount: Int = 0,
+    onOpenWarehouse: (() -> Unit)? = null
 ) {
     val palette = LocalKruzenPalette.current
     val haptic = LocalHapticFeedback.current
@@ -174,7 +176,42 @@ fun AlisaGitTopAppBar(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+
+                if (onOpenWarehouse != null) {
+                    Box(contentAlignment = Alignment.Center) {
+                        IconButton(
+                            onClick = onOpenWarehouse,
+                            modifier = Modifier.testTag("topbar_warehouse_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Inventory2,
+                                contentDescription = "Gudang Proyek ($warehouseCount)",
+                                tint = palette.dark,
+                                modifier = Modifier.size(if (isCompactLandscape) 20.dp else 22.dp)
+                            )
+                        }
+                        if (warehouseCount > 0) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFFD32F2F),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 6.dp, end = 6.dp)
+                                    .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                    Text(
+                                        text = if (warehouseCount > 99) "99+" else "$warehouseCount",
+                                        color = Color.White,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
                 // Active account badge + status indicator
                 if (currentUser != null) {
@@ -490,7 +527,9 @@ fun VerticalActionMenuSheet(
     mainMenuMode: MainMenuDisplayMode = MainMenuDisplayMode.LIST,
     enableMenuDragDrop: Boolean = false,
     mainMenuOrderCsv: String = "",
-    onReorderMenuItems: ((List<String>) -> Unit)? = null
+    onReorderMenuItems: ((List<String>) -> Unit)? = null,
+    warehouseCount: Int = 0,
+    onOpenWarehouse: (() -> Unit)? = null
 ) {
     val palette = LocalKruzenPalette.current
     val tokens = LocalKruzenUiTokens.current
@@ -499,7 +538,7 @@ fun VerticalActionMenuSheet(
     var showFsTabsEditor by remember { mutableStateOf(false) }
 
     val showAllForOrientation = if (isLandscape) fsShowAllTabsLandscape else fsShowAllTabsPortrait
-    val allMenuItems = remember(downloadsCount, enableAboutMenuShortcut, currentUser) {
+    val allMenuItems = remember(downloadsCount, warehouseCount, enableAboutMenuShortcut, currentUser) {
         buildList {
             add(
                 MenuActionItem(
@@ -566,6 +605,18 @@ fun VerticalActionMenuSheet(
                     screen = Screen.Downloads,
                     testTag = "menu_item_downloads",
                     badgeText = if (downloadsCount > 0) "$downloadsCount" else null
+                )
+            )
+            add(
+                MenuActionItem(
+                    key = "warehouse",
+                    title = "Gudang Proyek",
+                    shortTitle = "Gudang",
+                    subtitle = "Draf edit kode, upload tertunda, staging & ZIP review",
+                    icon = Icons.Default.Inventory2,
+                    screen = Screen.Dashboard,
+                    testTag = "menu_item_warehouse",
+                    badgeText = if (warehouseCount > 0) "$warehouseCount" else null
                 )
             )
             add(
@@ -922,7 +973,11 @@ fun VerticalActionMenuSheet(
                 Surface(
                     onClick = {
                         onDismiss()
-                        onNavigate(item.screen)
+                        if (item.key == "warehouse" && onOpenWarehouse != null) {
+                            onOpenWarehouse()
+                        } else {
+                            onNavigate(item.screen)
+                        }
                     },
                     shape = RoundedCornerShape(tokens.cardCornerRadius),
                     color = if (isSelected) palette.softRose else palette.cream,
@@ -996,7 +1051,11 @@ fun VerticalActionMenuSheet(
                     enableDragDrop = enableMenuDragDrop,
                     onItemClick = { item ->
                         onDismiss()
-                        onNavigate(item.screen)
+                        if (item.key == "warehouse" && onOpenWarehouse != null) {
+                            onOpenWarehouse()
+                        } else {
+                            onNavigate(item.screen)
+                        }
                     },
                     onReorder = { newKeys ->
                         onReorderMenuItems?.invoke(newKeys)

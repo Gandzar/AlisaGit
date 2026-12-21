@@ -24,12 +24,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import dev.bagja.alisagit.data.model.UserProfile
 import dev.bagja.alisagit.data.repository.GitHubRepository
 import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.navigation.Screen
 import dev.bagja.alisagit.ui.theme.*
+import dev.bagja.alisagit.util.SmartCacheManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class SettingsMenuEntry(
     val title: String,
@@ -312,6 +316,57 @@ fun SettingsHubScreen(
                 }
             }
         )
+
+        val settingsContext = LocalContext.current
+        val warehouseItems by repository.dbHelper.warehouseItems.collectAsState()
+        var previewCacheBytes by remember { mutableStateOf(0L) }
+        var showSettingsWarehouseSheet by remember { mutableStateOf(false) }
+
+        LaunchedEffect(Unit) {
+            previewCacheBytes = withContext(Dispatchers.IO) {
+                SmartCacheManager.getTotalCacheBytes(settingsContext)
+            }
+        }
+
+        SmartCacheSettingsCard(
+            currentBytes = previewCacheBytes,
+            limitMb = configState.previewCacheLimitMb,
+            warehouseCount = warehouseItems.size,
+            onSelectLimitMb = { mb ->
+                scope.launch {
+                    val latest = repository.dbHelper.configState.value
+                    repository.dbHelper.saveConfig(latest.copy(previewCacheLimitMb = mb))
+                    toastController.showSuccess("Batas cache preview diatur ke $mb MB")
+                }
+            },
+            onClearCacheNow = {
+                scope.launch(Dispatchers.IO) {
+                    val freed = SmartCacheManager.clearAllPreviewCache(settingsContext)
+                    withContext(Dispatchers.Main) {
+                        previewCacheBytes = 0L
+                        toastController.showSuccess("Cache dibersihkan (${formatCacheBytesReadable(freed)})")
+                    }
+                }
+            },
+            onOpenWarehouse = { showSettingsWarehouseSheet = true }
+        )
+
+        if (showSettingsWarehouseSheet) {
+            WarehouseSheetModal(
+                items = warehouseItems,
+                onResumeItem = {
+                    showSettingsWarehouseSheet = false
+                    onNavigate(Screen.RepoExplorer)
+                },
+                onDeleteItem = { id ->
+                    scope.launch { repository.dbHelper.deleteWarehouseItem(id) }
+                },
+                onClearAll = {
+                    scope.launch { repository.dbHelper.clearWarehouseItems() }
+                },
+                onDismiss = { showSettingsWarehouseSheet = false }
+            )
+        }
 
         // Active Account & Explicit Logout Card
         SettingsSectionCard(modifier = Modifier.padding(top = 4.dp)) {

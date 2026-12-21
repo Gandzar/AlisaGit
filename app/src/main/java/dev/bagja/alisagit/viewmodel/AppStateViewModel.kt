@@ -8,6 +8,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.*
 import dev.bagja.alisagit.data.database.AppConfigEntity
+import dev.bagja.alisagit.data.database.WarehouseCategory
+import dev.bagja.alisagit.data.database.WarehouseItem
 import dev.bagja.alisagit.data.model.*
 import dev.bagja.alisagit.data.repository.GitHubRepository
 import dev.bagja.alisagit.ui.components.OperationProgressState
@@ -23,8 +25,10 @@ import dev.bagja.alisagit.util.CommitMessageAndBadgeHelper
 import dev.bagja.alisagit.util.PublicDownloadsHelper
 import dev.bagja.alisagit.util.QuickUploadQueueHelper
 import dev.bagja.alisagit.util.RepoTreeUtils
+import dev.bagja.alisagit.util.SmartCacheManager
 import dev.bagja.alisagit.util.StagingOperationsHelper
 import dev.bagja.alisagit.util.StagingTransformResult
+import dev.bagja.alisagit.util.TokenAutoPingGuard
 import dev.bagja.alisagit.util.UploadGarbageFilter
 import dev.bagja.alisagit.util.ZipExtractor
 import dev.bagja.alisagit.worker.UploadWorker
@@ -255,6 +259,16 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
 
     val downloads: StateFlow<List<DownloadRecord>> = repository.dbHelper.downloads
     val repoUpstreams: StateFlow<List<RepoUpstreamEntity>> = repository.dbHelper.repoUpstreams
+    val warehouseItems: StateFlow<List<WarehouseItem>> = repository.dbHelper.warehouseItems
+
+    private val _previewCacheBytes = MutableStateFlow(0L)
+    val previewCacheBytes: StateFlow<Long> = _previewCacheBytes.asStateFlow()
+
+    private val _tokenExpiredNotice = MutableStateFlow(false)
+    val tokenExpiredNotice: StateFlow<Boolean> = _tokenExpiredNotice.asStateFlow()
+
+    private val _showCacheWarningDialog = MutableStateFlow(false)
+    val showCacheWarningDialog: StateFlow<Boolean> = _showCacheWarningDialog.asStateFlow()
 
     private var pollingJob: Job? = null
     private var cicdPollingJob: Job? = null
@@ -3703,6 +3717,139 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
             } catch (e: Exception) {
                 repository.clearCiCdArtifactCache()
                 onError(e.localizedMessage ?: "Terjadi kesalahan saat Jadikan Release")
+            }
+        }
+    }
+
+    // ==================== GUDANG PROYEK, SMART CACHE & TOKEN AUTO-PING ====================
+
+    fun saveToWarehouse(
+        title: String,
+        category: WarehouseCategory,
+        repoFullName: String = "",
+        branch: String = "main",
+        targetPath: String = "",
+        contentPreview: String = "",
+        payloadContent: String = "",
+        commitMessage: String = "",
+        existingId: Long = 0L,
+        onSaved: (Long) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val rowId = repository.dbHelper.insertWarehouseItem(
+                WarehouseItem(
+                    id = existingId,
+                    title = title,
+                    category = category,
+                    repoFullName = repoFullName,
+                    branch = branch,
+                    targetPath = targetPath,
+                    contentPreview = contentPreview.ifBlank { payloadContent.take(220) },
+                    payloadContent = payloadContent,
+                    commitMessage = commitMessage
+                )
+            )
+            onSaved(rowId)
+        }
+    }
+
+    fun deleteWarehouseItem(id: Long) {
+        viewModelScope.launch {
+            repository.dbHelper.deleteWarehouseItem(id)
+        }
+    }
+
+    fun clearWarehouse() {
+        viewModelScope.launch {
+            repository.dbHelper.clearWarehouseItems()
+        }
+    }
+
+    fun refreshPreviewCacheBytes(checkWarning: Boolean = false) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val bytes = SmartCacheManager.getTotalCacheBytes(getApplication())
+            _previewCacheBytes.value = bytes
+            if (checkWarning) {
+                val limitMb = repository.dbHelper.configState.value.previewCacheLimitMb
+                if (SmartCacheManager.exceedsThreshold(bytes, limitMb)) {
+                    _showCacheWarningDialog.value = true
+                }
+            }
+        }
+    }
+
+    fun dismissCacheWarningDialog() {
+        _showCacheWarningDialog.value = false
+    }
+
+    fun clearPreviewCache(onDone: (Long) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val freed = SmartCacheManager.clearAllPreviewCache(getApplication())
+            _previewCacheBytes.value = 0L
+            _showCacheWarningDialog.value = false
+            withContext(Dispatchers.Main) {
+                onDone(freed)
+            }
+        }
+    }
+
+    fun clearPreviewCacheSynchronously(): Long {
+        val freed = SmartCacheManager.clearAllPreviewCache(getApplication())
+        _previewCacheBytes.value = 0L
+        _showCacheWarningDialog.value = false
+        return freed
+    }
+
+    fun updatePreviewCacheLimitMb(limitMb: Int) {
+        viewModelScope.launch {
+            val latest = repository.dbHelper.configState.value
+            repository.dbHelper.saveConfig(latest.copy(previewCacheLimitMb = limitMb.coerceIn(25, 2048)))
+            refreshPreviewCacheBytes(checkWarning = true)
+        }
+    }
+
+    fun recordEditorSearchHistory(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val latest = repository.dbHelper.configState.value
+            val existing = latest.editorSearchHistoryCsv
+                .split('\n')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && it != clean }
+            val next = (listOf(clean) + existing).take(12).joinToString("\n")
+            repository.dbHelper.saveConfig(latest.copy(editorSearchHistoryCsv = next))
+        }
+    }
+
+    fun updateEditorWordWrapDefault(enabled: Boolean) {
+        viewModelScope.launch {
+            val latest = repository.dbHelper.configState.value
+            repository.dbHelper.saveConfig(latest.copy(editorWordWrapDefault = enabled))
+        }
+    }
+
+    fun dismissTokenExpiredNotice() {
+        _tokenExpiredNotice.value = false
+    }
+
+    fun pingGitHubTokenIfDue(
+        force: Boolean = false,
+        onExpired: () -> Unit = {}
+    ) {
+        val now = System.currentTimeMillis()
+        if (!force && !TokenAutoPingGuard.shouldPing(now)) return
+        TokenAutoPingGuard.markPinged(now)
+        viewModelScope.launch {
+            when (repository.pingTokenRateLimit()) {
+                GitHubRepository.TokenPingResult.Expired -> {
+                    _tokenExpiredNotice.value = true
+                    onExpired()
+                }
+                GitHubRepository.TokenPingResult.Valid -> {
+                    _tokenExpiredNotice.value = false
+                }
+                else -> Unit
             }
         }
     }
