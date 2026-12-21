@@ -628,6 +628,19 @@ class MainActivity : ComponentActivity() {
                                             )
                                         )
                                     }
+                                },
+                                mainMenuMode = dev.bagja.alisagit.util.MainMenuDisplayMode.fromId(appConfig.mainMenuMode),
+                                enableMenuDragDrop = appConfig.enableMenuDragDrop,
+                                mainMenuOrderCsv = appConfig.mainMenuOrderCsv,
+                                onReorderMenuItems = { newKeys ->
+                                    lifecycleScope.launch {
+                                        val latest = repository.dbHelper.configState.value
+                                        repository.dbHelper.saveConfig(
+                                            latest.copy(
+                                                mainMenuOrderCsv = dev.bagja.alisagit.util.MainMenuOrderHelper.serializeOrder(newKeys)
+                                            )
+                                        )
+                                    }
                                 }
                             )
                         }

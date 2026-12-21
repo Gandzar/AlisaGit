@@ -94,7 +94,10 @@ data class AppConfigEntity(
     val alwaysUseFileNameInCommit: Boolean = false,
     val enableTurboStreamingDownload: Boolean = true,
     val turboDownloadConnections: Int = 6,
-    val turboBufferSizeKb: Int = 256
+    val turboBufferSizeKb: Int = 256,
+    val mainMenuMode: String = "list",
+    val enableMenuDragDrop: Boolean = false,
+    val mainMenuOrderCsv: String = ""
 ) {
     val fsVisibleTabKeys: Set<String>
         get() = fsVisibleTabsCsv
@@ -145,7 +148,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
 
     companion object {
         const val DATABASE_NAME = "kruzenlab_backend.db"
-        const val DATABASE_VERSION = 18
+        const val DATABASE_VERSION = 19
         private val gson = Gson()
 
         private const val TABLE_CONFIG = "app_config"
@@ -230,6 +233,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         private const val COL_ENABLE_TURBO_DOWNLOAD = "enable_turbo_streaming_download"
         private const val COL_TURBO_CONNECTIONS = "turbo_download_connections"
         private const val COL_TURBO_BUFFER_KB = "turbo_buffer_size_kb"
+        private const val COL_MAIN_MENU_MODE = "main_menu_mode"
+        private const val COL_ENABLE_MENU_DRAG_DROP = "enable_menu_drag_drop"
+        private const val COL_MAIN_MENU_ORDER_CSV = "main_menu_order_csv"
 
         private const val TABLE_ACCOUNTS = "saved_accounts"
         private const val COL_ACC_LOGIN = "login"
@@ -444,7 +450,10 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                 $COL_ALWAYS_USE_FILENAME_COMMIT INTEGER DEFAULT 0,
                 $COL_ENABLE_TURBO_DOWNLOAD INTEGER DEFAULT 1,
                 $COL_TURBO_CONNECTIONS INTEGER DEFAULT 6,
-                $COL_TURBO_BUFFER_KB INTEGER DEFAULT 256
+                $COL_TURBO_BUFFER_KB INTEGER DEFAULT 256,
+                $COL_MAIN_MENU_MODE TEXT DEFAULT 'list',
+                $COL_ENABLE_MENU_DRAG_DROP INTEGER DEFAULT 0,
+                $COL_MAIN_MENU_ORDER_CSV TEXT DEFAULT ''
             )
             """.trimIndent()
         )
@@ -581,6 +590,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_ENABLE_TURBO_DOWNLOAD, 1)
             put(COL_TURBO_CONNECTIONS, 6)
             put(COL_TURBO_BUFFER_KB, 256)
+            put(COL_MAIN_MENU_MODE, "list")
+            put(COL_ENABLE_MENU_DRAG_DROP, 0)
+            put(COL_MAIN_MENU_ORDER_CSV, "")
         }
         db.insertWithOnConflict(TABLE_CONFIG, null, initialValues, SQLiteDatabase.CONFLICT_IGNORE)
     }
@@ -802,6 +814,11 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             ensureTableColumn(db, TABLE_CONFIG, COL_TURBO_CONNECTIONS, "INTEGER DEFAULT 6")
             ensureTableColumn(db, TABLE_CONFIG, COL_TURBO_BUFFER_KB, "INTEGER DEFAULT 256")
         }
+        if (oldVersion < 19) {
+            ensureTableColumn(db, TABLE_CONFIG, COL_MAIN_MENU_MODE, "TEXT DEFAULT 'list'")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_MENU_DRAG_DROP, "INTEGER DEFAULT 0")
+            ensureTableColumn(db, TABLE_CONFIG, COL_MAIN_MENU_ORDER_CSV, "TEXT DEFAULT ''")
+        }
     }
 
     private fun android.database.Cursor.getIntOrDefault(col: String, default: Int): Int {
@@ -933,7 +950,10 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                     alwaysUseFileNameInCommit = cursor.getIntOrDefault(COL_ALWAYS_USE_FILENAME_COMMIT, 0) == 1,
                     enableTurboStreamingDownload = cursor.getIntOrDefault(COL_ENABLE_TURBO_DOWNLOAD, 1) == 1,
                     turboDownloadConnections = cursor.getIntOrDefault(COL_TURBO_CONNECTIONS, 6).coerceIn(1, 8),
-                    turboBufferSizeKb = cursor.getIntOrDefault(COL_TURBO_BUFFER_KB, 256).coerceIn(64, 512)
+                    turboBufferSizeKb = cursor.getIntOrDefault(COL_TURBO_BUFFER_KB, 256).coerceIn(64, 512),
+                    mainMenuMode = cursor.getStringOrDefault(COL_MAIN_MENU_MODE, "list"),
+                    enableMenuDragDrop = cursor.getIntOrDefault(COL_ENABLE_MENU_DRAG_DROP, 0) == 1,
+                    mainMenuOrderCsv = cursor.getStringOrDefault(COL_MAIN_MENU_ORDER_CSV, "")
                 )
                 _configState.value = entity
             }
@@ -1034,6 +1054,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_ENABLE_TURBO_DOWNLOAD, if (normalized.enableTurboStreamingDownload) 1 else 0)
             put(COL_TURBO_CONNECTIONS, normalized.turboDownloadConnections.coerceIn(1, 8))
             put(COL_TURBO_BUFFER_KB, normalized.turboBufferSizeKb.coerceIn(64, 512))
+            put(COL_MAIN_MENU_MODE, normalized.mainMenuMode.ifBlank { "list" })
+            put(COL_ENABLE_MENU_DRAG_DROP, if (normalized.enableMenuDragDrop) 1 else 0)
+            put(COL_MAIN_MENU_ORDER_CSV, normalized.mainMenuOrderCsv)
         }
         val rows = db.update(TABLE_CONFIG, values, "$COL_ID = 1", null)
         if (rows == 0) {

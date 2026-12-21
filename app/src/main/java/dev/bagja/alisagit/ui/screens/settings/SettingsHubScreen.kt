@@ -29,6 +29,7 @@ import dev.bagja.alisagit.data.repository.GitHubRepository
 import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.navigation.Screen
 import dev.bagja.alisagit.ui.theme.*
+import kotlinx.coroutines.launch
 
 private data class SettingsMenuEntry(
     val title: String,
@@ -56,6 +57,7 @@ fun SettingsHubScreen(
     val latestHttpError by repository.dbHelper.latestHttpError.collectAsState()
     val commitHistory by repository.dbHelper.commitHistory.collectAsState()
     val configState by repository.dbHelper.configState.collectAsState()
+    val scope = rememberCoroutineScope()
 
     var showLogoutConfirm by remember { mutableStateOf(false) }
 
@@ -282,6 +284,34 @@ fun SettingsHubScreen(
                 }
             }
         }
+
+        // Main Menu Bottom Sheet Display Mode & Drag-Drop Reorder Settings
+        MainMenuSettingsCard(
+            configState = configState,
+            onSelectMode = { mode ->
+                scope.launch {
+                    val latest = repository.dbHelper.configState.value
+                    repository.dbHelper.saveConfig(latest.copy(mainMenuMode = mode.id))
+                    toastController.showSuccess("Gaya Menu Utama diubah ke ${mode.label}")
+                }
+            },
+            onToggleDragDrop = { enabled ->
+                scope.launch {
+                    val latest = repository.dbHelper.configState.value
+                    repository.dbHelper.saveConfig(latest.copy(enableMenuDragDrop = enabled))
+                    toastController.showInfo(
+                        if (enabled) "Geser menu (long-press) diaktifkan!" else "Geser menu dinonaktifkan"
+                    )
+                }
+            },
+            onResetOrder = {
+                scope.launch {
+                    val latest = repository.dbHelper.configState.value
+                    repository.dbHelper.saveConfig(latest.copy(mainMenuOrderCsv = ""))
+                    toastController.showSuccess("Urutan menu dikembalikan ke bawaan")
+                }
+            }
+        )
 
         // Active Account & Explicit Logout Card
         SettingsSectionCard(modifier = Modifier.padding(top = 4.dp)) {

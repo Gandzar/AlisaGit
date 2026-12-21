@@ -38,6 +38,8 @@ import coil.compose.AsyncImage
 import dev.bagja.alisagit.data.model.RateLimitInfo
 import dev.bagja.alisagit.data.model.ThemeMode
 import dev.bagja.alisagit.data.model.ThemeSettingsEntity
+import dev.bagja.alisagit.util.MainMenuDisplayMode
+import dev.bagja.alisagit.util.MainMenuOrderHelper
 import dev.bagja.alisagit.data.model.UiDensity
 import dev.bagja.alisagit.data.model.UserProfile
 import dev.bagja.alisagit.ui.navigation.Screen
@@ -441,14 +443,16 @@ fun AlisaGitBottomNavBar(
     }
 }
 
-private data class MenuActionItem(
+data class MenuActionItem(
     val key: String,
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
     val screen: Screen,
     val testTag: String,
-    val badgeText: String? = null
+    val badgeText: String? = null,
+    val shortTitle: String = title,
+    val isGridOnly: Boolean = false
 )
 
 val FULLSCREEN_MENU_TAB_OPTIONS: List<Pair<String, String>> = listOf(
@@ -482,7 +486,11 @@ fun VerticalActionMenuSheet(
     fsShowAllTabsPortrait: Boolean = true,
     fsShowAllTabsLandscape: Boolean = true,
     fsVisibleTabKeys: Set<String> = FULLSCREEN_MENU_TAB_OPTIONS.map { it.first }.toSet(),
-    onUpdateFullScreenTabPrefs: ((Boolean, Boolean, Set<String>) -> Unit)? = null
+    onUpdateFullScreenTabPrefs: ((Boolean, Boolean, Set<String>) -> Unit)? = null,
+    mainMenuMode: MainMenuDisplayMode = MainMenuDisplayMode.LIST,
+    enableMenuDragDrop: Boolean = false,
+    mainMenuOrderCsv: String = "",
+    onReorderMenuItems: ((List<String>) -> Unit)? = null
 ) {
     val palette = LocalKruzenPalette.current
     val tokens = LocalKruzenUiTokens.current
@@ -491,12 +499,13 @@ fun VerticalActionMenuSheet(
     var showFsTabsEditor by remember { mutableStateOf(false) }
 
     val showAllForOrientation = if (isLandscape) fsShowAllTabsLandscape else fsShowAllTabsPortrait
-    val allMenuItems = remember(downloadsCount, enableAboutMenuShortcut) {
+    val allMenuItems = remember(downloadsCount, enableAboutMenuShortcut, currentUser) {
         buildList {
             add(
                 MenuActionItem(
                     key = "dashboard",
                     title = "Dashboard & Repo Manager",
+                    shortTitle = "Dashboard & Repo",
                     subtitle = "Kelola repositori & ringkasan akun",
                     icon = Icons.Default.SpaceDashboard,
                     screen = Screen.Dashboard,
@@ -507,6 +516,7 @@ fun VerticalActionMenuSheet(
                 MenuActionItem(
                     key = "upload",
                     title = "Atomic Batch Uploader",
+                    shortTitle = "Batch Uploader",
                     subtitle = "Unggah ZIP/folder dengan single-tree commit",
                     icon = Icons.Default.CloudUpload,
                     screen = Screen.Upload,
@@ -517,6 +527,7 @@ fun VerticalActionMenuSheet(
                 MenuActionItem(
                     key = "files",
                     title = "Files CRUD Editor",
+                    shortTitle = "Files Editor",
                     subtitle = "Tambah, edit, hapus file langsung di GitHub",
                     icon = Icons.Default.Folder,
                     screen = Screen.RepoExplorer,
@@ -527,6 +538,7 @@ fun VerticalActionMenuSheet(
                 MenuActionItem(
                     key = "workflows",
                     title = "Workflows & Releases",
+                    shortTitle = "Workflows & Release",
                     subtitle = "Actions YAML, build APK & binary releases",
                     icon = Icons.Default.PlayCircle,
                     screen = Screen.WorkflowRelease,
@@ -537,6 +549,7 @@ fun VerticalActionMenuSheet(
                 MenuActionItem(
                     key = "cicd",
                     title = "CI/CD Workflows Monitor",
+                    shortTitle = "CI/CD Monitor",
                     subtitle = "Pantau status & log GitHub Actions",
                     icon = Icons.Default.MonitorHeart,
                     screen = Screen.CiCdMonitor,
@@ -547,6 +560,7 @@ fun VerticalActionMenuSheet(
                 MenuActionItem(
                     key = "downloads",
                     title = "Downloads Manager",
+                    shortTitle = "Downloads",
                     subtitle = "Riwayat & antrean unduhan",
                     icon = Icons.Default.Download,
                     screen = Screen.Downloads,
@@ -558,6 +572,7 @@ fun VerticalActionMenuSheet(
                 MenuActionItem(
                     key = "settings",
                     title = "Pengaturan & Control Center",
+                    shortTitle = "Pengaturan",
                     subtitle = "Kredensial, tema, log API, SQLite & info sistem",
                     icon = Icons.Default.Tune,
                     screen = Screen.SettingsHub,
@@ -569,6 +584,7 @@ fun VerticalActionMenuSheet(
                     MenuActionItem(
                         key = "about",
                         title = "Tentang Aplikasi",
+                        shortTitle = "Tentang",
                         subtitle = "Kreator Gandzar, identitas AlisaGit & Base XIYU",
                         icon = Icons.Default.AutoAwesome,
                         screen = Screen.About,
@@ -576,13 +592,106 @@ fun VerticalActionMenuSheet(
                     )
                 )
             }
+            // Extra real shortcut screens shown in Grid modes (sharing the exact same source list)
+            add(
+                MenuActionItem(
+                    key = "theme",
+                    title = "Tema & Style",
+                    shortTitle = "Tema & Style",
+                    subtitle = "Palet warna, dark mode & ukuran teks",
+                    icon = Icons.Default.Palette,
+                    screen = Screen.SettingsAppearance,
+                    testTag = "menu_item_theme",
+                    isGridOnly = true
+                )
+            )
+            add(
+                MenuActionItem(
+                    key = "api_logs",
+                    title = "Git & API Logs",
+                    shortTitle = "API Logs",
+                    subtitle = "Inspeksi request/response real-time",
+                    icon = Icons.Default.NetworkCheck,
+                    screen = Screen.SettingsNetworkLogs,
+                    testTag = "menu_item_api_logs",
+                    isGridOnly = true
+                )
+            )
+            add(
+                MenuActionItem(
+                    key = "database",
+                    title = "Database SQLite",
+                    shortTitle = "SQLite DB",
+                    subtitle = "Backup, restore & bersihkan cache",
+                    icon = Icons.Default.Storage,
+                    screen = Screen.SettingsDatabase,
+                    testTag = "menu_item_database",
+                    isGridOnly = true
+                )
+            )
+            add(
+                MenuActionItem(
+                    key = "credentials",
+                    title = "Kredensial & Sesi",
+                    shortTitle = "Kredensial",
+                    subtitle = "OAuth Client ID, Secret & branch default",
+                    icon = Icons.Default.Key,
+                    screen = Screen.SettingsCredentials,
+                    testTag = "menu_item_credentials",
+                    isGridOnly = true
+                )
+            )
+            add(
+                MenuActionItem(
+                    key = "notifications",
+                    title = "Notifikasi & Toast",
+                    shortTitle = "Notifikasi",
+                    subtitle = "Dynamic Island, Liquid Bar & haptic",
+                    icon = Icons.Default.NotificationsActive,
+                    screen = Screen.SettingsNotifications,
+                    testTag = "menu_item_notifications",
+                    isGridOnly = true
+                )
+            )
+            add(
+                MenuActionItem(
+                    key = "system_info",
+                    title = "API Status & Info Sistem",
+                    shortTitle = "API Status",
+                    subtitle = "Detail perangkat & laporan diagnostik",
+                    icon = Icons.Default.Info,
+                    screen = Screen.SettingsSystemInfo,
+                    testTag = "menu_item_system_info",
+                    isGridOnly = true
+                )
+            )
+            add(
+                MenuActionItem(
+                    key = "account",
+                    title = if (currentUser != null) "Kelola Akun" else "Login GitHub",
+                    shortTitle = if (currentUser != null) "Kelola Akun" else "Login",
+                    subtitle = "Ganti atau tambah akun GitHub",
+                    icon = Icons.Default.ManageAccounts,
+                    screen = Screen.Login,
+                    testTag = "menu_item_account",
+                    isGridOnly = true
+                )
+            )
         }
     }
-    val menuItems = remember(allMenuItems, isFullScreen, showAllForOrientation, fsVisibleTabKeys) {
-        if (!isFullScreen || showAllForOrientation) {
-            allMenuItems
+    val orderedAllItems = remember(allMenuItems, mainMenuOrderCsv) {
+        MainMenuOrderHelper.applyOrder(allMenuItems, mainMenuOrderCsv) { it.key }
+    }
+    val menuItems = remember(orderedAllItems, mainMenuMode, isFullScreen, showAllForOrientation, fsVisibleTabKeys) {
+        val modeFiltered = if (mainMenuMode == MainMenuDisplayMode.LIST) {
+            orderedAllItems.filterNot { it.isGridOnly }
         } else {
-            allMenuItems.filter { it.key in fsVisibleTabKeys }
+            orderedAllItems
+        }
+        if (!isFullScreen || showAllForOrientation) {
+            modeFiltered
+        } else {
+            modeFiltered.filter { it.isGridOnly || it.key in fsVisibleTabKeys }
         }
     }
     val showHomeShortcut = !isFullScreen || showAllForOrientation || ("home" in fsVisibleTabKeys)
@@ -804,10 +913,12 @@ fun VerticalActionMenuSheet(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
             )
 
-            // Vertical Action List
-            menuItems.forEach { item ->
-                val isSelected = currentScreen == item.screen.route ||
-                    (item.screen == Screen.SettingsHub && currentScreen.startsWith("settings_"))
+            // Render unified menu source as List (default unchanged) or responsive Grid
+            if (mainMenuMode == MainMenuDisplayMode.LIST) {
+                // Vertical Action List (untouched default behavior)
+                menuItems.forEach { item ->
+                    val isSelected = currentScreen == item.screen.route ||
+                        (item.screen == Screen.SettingsHub && currentScreen.startsWith("settings_"))
                 Surface(
                     onClick = {
                         onDismiss()
@@ -875,6 +986,22 @@ fun VerticalActionMenuSheet(
                         )
                     }
                 }
+                }
+            } else {
+                MainMenuGridView(
+                    items = menuItems,
+                    mode = mainMenuMode,
+                    currentScreen = currentScreen,
+                    isLandscape = isLandscape,
+                    enableDragDrop = enableMenuDragDrop,
+                    onItemClick = { item ->
+                        onDismiss()
+                        onNavigate(item.screen)
+                    },
+                    onReorder = { newKeys ->
+                        onReorderMenuItems?.invoke(newKeys)
+                    }
+                )
             }
 
             HorizontalDivider(color = palette.border, modifier = Modifier.padding(vertical = 4.dp))
@@ -911,7 +1038,7 @@ fun VerticalActionMenuSheet(
                         onClick = { showLogoutConfirm = true },
                         shape = RoundedCornerShape(tokens.smallCornerRadius),
                         colors = palette.outlinedActionColors(desiredContentColor = palette.error),
-                        border = palette.outlinedActionBorder(desiredColor = palette.error.copy(alpha = 0.5f)),
+                        border = BorderStroke(1.dp, palette.error.copy(alpha = 0.65f)),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("menu_logout_btn")
