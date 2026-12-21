@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
                 val rateLimit by repository.rateLimit.collectAsState()
                 val downloads by appViewModel.downloads.collectAsState()
                 val uploaderState by appViewModel.uploaderState.collectAsState()
+                val quickUploadState by appViewModel.quickUploadState.collectAsState()
                 val incomingUri by pendingDeepLink.collectAsState()
                 val incomingRoute by pendingNavigateRoute.collectAsState()
                 val sharedUris by pendingSharedUris.collectAsState()
@@ -186,8 +187,8 @@ class MainActivity : ComponentActivity() {
                     Screen.About
                 )
 
-                val stagedCount = remember(uploaderState.entries) {
-                    uploaderState.entries.count { it.isSelected }
+                val stagedCount = remember(uploaderState.entries, quickUploadState.entries) {
+                    uploaderState.entries.count { it.isSelected } + quickUploadState.entries.count { it.isSelected }
                 }
 
                 // Clean CI/CD artifact cache when leaving CI/CD Monitor & run cooldown-guarded tab auto-refresh
@@ -234,11 +235,14 @@ class MainActivity : ComponentActivity() {
                                 val skippedNote = if (result.skippedNames.isNotEmpty()) {
                                     " (${result.skippedNames.size} dilewati)"
                                 } else ""
+                                val legacyNote = if (uploaderState.entries.isNotEmpty()) {
+                                    " Staging lama (${uploaderState.entries.size}) tetap aman & terpisah."
+                                } else ""
                                 toastController.showSuccess(
                                     if (count == 1) {
-                                        "$firstName siap di antrean upload! Pilih repo lalu tekan Upload.$skippedNote"
+                                        "$firstName masuk ke antrean Quick Upload terpisah!$legacyNote$skippedNote"
                                     } else {
-                                        "$count berkas siap di antrean upload! Pilih repo lalu tekan Upload.$skippedNote"
+                                        "$count berkas masuk ke antrean Quick Upload terpisah!$legacyNote$skippedNote"
                                     }
                                 )
                             },

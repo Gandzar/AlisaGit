@@ -19,7 +19,9 @@ import dev.bagja.alisagit.util.IncomingShareHelper
 import dev.bagja.alisagit.util.IncrementalSyncOutcome
 import dev.bagja.alisagit.util.IndexedLogDocument
 import dev.bagja.alisagit.util.LogTxtDownloadScope
+import dev.bagja.alisagit.util.CommitMessageAndBadgeHelper
 import dev.bagja.alisagit.util.PublicDownloadsHelper
+import dev.bagja.alisagit.util.QuickUploadQueueHelper
 import dev.bagja.alisagit.util.RepoTreeUtils
 import dev.bagja.alisagit.util.StagingOperationsHelper
 import dev.bagja.alisagit.util.StagingTransformResult
@@ -187,8 +189,19 @@ data class PendingZipIntakeItem(
     val displayName: String,
     val sizeBytes: Long,
     val sourceLabel: String,
-    val sourceModeName: String = "ARCHIVE"
+    val sourceModeName: String = "ARCHIVE",
+    val isQuickUpload: Boolean = false
 )
+
+data class QuickUploadUiState(
+    val entries: List<FileEntry> = emptyList(),
+    val selectedLegacyStagingPaths: Set<String> = emptySet(),
+    val label: String? = null
+) {
+    val isActive: Boolean get() = entries.isNotEmpty()
+    val totalBytes: Long get() = entries.sumOf { it.size }
+    val selectedQuickEntries: List<FileEntry> get() = entries.filter { it.isSelected }
+}
 
 data class PendingImportConflictBatch(
     val entries: List<FileEntry>,
@@ -233,8 +246,12 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
     private val _intakeProgress = MutableStateFlow(OperationProgressState())
     val intakeProgress: StateFlow<OperationProgressState> = _intakeProgress.asStateFlow()
 
+    private val _quickUploadState = MutableStateFlow(QuickUploadUiState())
+    val quickUploadState: StateFlow<QuickUploadUiState> = _quickUploadState.asStateFlow()
+
     private var lastRepoListAutoRefreshAt = 0L
     private val lastScreenAutoRefreshAt = ConcurrentHashMap<String, Long>()
+    private var commitMessageRotationIndex = 0
 
     val downloads: StateFlow<List<DownloadRecord>> = repository.dbHelper.downloads
     val repoUpstreams: StateFlow<List<RepoUpstreamEntity>> = repository.dbHelper.repoUpstreams
@@ -258,6 +275,11 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
                             assignedPartByPath = nextMap
                         )
                     }
+                }
+                val validLegacyPaths = dbEntries.map { it.path }.toSet()
+                _quickUploadState.update { qs ->
+                    val trimmed = qs.selectedLegacyStagingPaths.filter { it in validLegacyPaths }.toSet()
+                    if (trimmed == qs.selectedLegacyStagingPaths) qs else qs.copy(selectedLegacyStagingPaths = trimmed)
                 }
             }
         }
@@ -594,18 +616,16 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
                     return@launch
                 }
 
-                // 1. Langsung masukkan berkas non-ZIP ke antrean staging
+                // 1. Simpan berkas non-ZIP ke antrean Quick Upload terpisah (jangan campur dengan staging lama!)
                 if (splitResult.nonZipEntries.isNotEmpty()) {
                     val label = if (splitResult.nonZipEntries.size == 1) {
                         splitResult.nonZipEntries.first().path
                     } else {
                         "Quick Upload (${splitResult.nonZipEntries.size} file)"
                     }
-                    stageIncomingEntriesWithConflictCheck(
+                    appendQuickUploadEntries(
                         incoming = splitResult.nonZipEntries,
-                        archiveLabel = label,
-                        folderLabel = null,
-                        sourceModeName = "ARCHIVE"
+                        label = label
                     )
                     if (splitResult.pendingZipFiles.isEmpty()) {
                         onComplete(
@@ -618,7 +638,7 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
 
-                // 2. Tangani file .zip dengan perilaku yang SAMA seperti Upload Biasa
+                // 2. Tangani file .zip dengan perilaku konfirmasi yang sama, tetapi ditandai isQuickUpload = true
                 if (splitResult.pendingZipFiles.isNotEmpty()) {
                     val cfg = repository.dbHelper.configState.value
                     val queuedZips = splitResult.pendingZipFiles.map { pending ->
@@ -627,7 +647,8 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
                             displayName = pending.displayName,
                             sizeBytes = pending.sizeBytes,
                             sourceLabel = sourceLabel,
-                            sourceModeName = "ARCHIVE"
+                            sourceModeName = "ARCHIVE",
+                            isQuickUpload = true
                         )
                     }
 
@@ -644,11 +665,9 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
                             onProgress = onProgress
                         )
                         val zipLabel = if (queuedZips.size == 1) queuedZips.first().displayName else "${queuedZips.size} arsip ZIP"
-                        stageIncomingEntriesWithConflictCheck(
+                        appendQuickUploadEntries(
                             incoming = processedEntries,
-                            archiveLabel = zipLabel,
-                            folderLabel = null,
-                            sourceModeName = "ARCHIVE"
+                            label = zipLabel
                         )
                         _intakeProgress.value = OperationProgressState()
                         onComplete(
@@ -883,29 +902,49 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
             try {
                 val cfg = repository.dbHelper.configState.value
                 val smartIgnore = smartGitignoreOverride ?: cfg.enableSmartGitignore
-                val loaded = processCachedZipItems(
-                    items = toProcess,
-                    extractZip = extractZip,
-                    removeGit = _uploaderState.value.removeGitFolders,
-                    smartGitignore = smartIgnore,
-                    onProgress = onProgress
-                )
-                val label = if (toProcess.size == 1) toProcess.first().displayName else "${toProcess.size} arsip ZIP"
-                val srcMode = toProcess.first().sourceModeName
+                val (quickItems, regularItems) = toProcess.partition { it.isQuickUpload }
                 val archiveMode = if (extractZip) UploadArchiveMode.ATOMIC_EXTRACT else UploadArchiveMode.RAW_ZIP
                 _uploaderState.update { it.copy(archiveMode = archiveMode) }
 
+                val allLoaded = mutableListOf<FileEntry>()
                 var conflicted = false
-                stageIncomingEntriesWithConflictCheck(
-                    incoming = loaded,
-                    archiveLabel = label,
-                    folderLabel = null,
-                    sourceModeName = srcMode,
-                    onConflictQueued = { conflicted = true }
-                )
+
+                if (quickItems.isNotEmpty()) {
+                    val quickLoaded = processCachedZipItems(
+                        items = quickItems,
+                        extractZip = extractZip,
+                        removeGit = _uploaderState.value.removeGitFolders,
+                        smartGitignore = smartIgnore,
+                        onProgress = onProgress
+                    )
+                    val quickLabel = if (quickItems.size == 1) quickItems.first().displayName else "${quickItems.size} arsip ZIP"
+                    appendQuickUploadEntries(incoming = quickLoaded, label = quickLabel)
+                    allLoaded += quickLoaded
+                }
+
+                if (regularItems.isNotEmpty()) {
+                    val regularLoaded = processCachedZipItems(
+                        items = regularItems,
+                        extractZip = extractZip,
+                        removeGit = _uploaderState.value.removeGitFolders,
+                        smartGitignore = smartIgnore,
+                        onProgress = onProgress
+                    )
+                    val label = if (regularItems.size == 1) regularItems.first().displayName else "${regularItems.size} arsip ZIP"
+                    val srcMode = regularItems.first().sourceModeName
+                    stageIncomingEntriesWithConflictCheck(
+                        incoming = regularLoaded,
+                        archiveLabel = label,
+                        folderLabel = null,
+                        sourceModeName = srcMode,
+                        onConflictQueued = { conflicted = true }
+                    )
+                    allLoaded += regularLoaded
+                }
+
                 _intakeProgress.value = OperationProgressState()
-                val modeLabel = if (extractZip) "Diekstrak (${loaded.size} berkas)" else "ZIP Utuh (${toProcess.size} berkas)"
-                onDone(loaded, modeLabel, conflicted)
+                val modeLabel = if (extractZip) "Diekstrak (${allLoaded.size} berkas)" else "ZIP Utuh (${toProcess.size} berkas)"
+                onDone(allLoaded, modeLabel, conflicted)
             } catch (e: Exception) {
                 _intakeProgress.value = OperationProgressState()
                 onError(e.localizedMessage ?: "Gagal memproses arsip ZIP")
@@ -1540,6 +1579,159 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
         repository.dbHelper.replaceAllStagedFiles(nextList, nextModified)
     }
 
+    // Isolated Quick Upload (Share) queue operations — never mutate legacy staging directly
+    fun appendQuickUploadEntries(incoming: List<FileEntry>, label: String? = null) {
+        if (incoming.isEmpty()) return
+        var mergedQuick: List<FileEntry> = emptyList()
+        _quickUploadState.update { qs ->
+            val merged = QuickUploadQueueHelper.mergeIncomingQuickUpload(qs.entries, incoming)
+            mergedQuick = merged
+            qs.copy(
+                entries = merged,
+                // Keep legacy staging items UNCHECKED by default whenever new Share files arrive
+                selectedLegacyStagingPaths = qs.selectedLegacyStagingPaths,
+                label = label ?: qs.label
+            )
+        }
+        // Always refresh commit message when new Share files arrive
+        val pushPreview = QuickUploadQueueHelper.mergeForPush(
+            quickEntries = mergedQuick,
+            legacyEntries = _uploaderState.value.entries,
+            checkedLegacyPaths = _quickUploadState.value.selectedLegacyStagingPaths
+        )
+        rotateCommitMessage(filesOverride = pushPreview)
+    }
+
+    fun setAlwaysUseFileNameInCommit(enabled: Boolean, activeFiles: List<FileEntry> = emptyList()) {
+        val updated = repository.dbHelper.configState.value.copy(alwaysUseFileNameInCommit = enabled)
+        viewModelScope.launch {
+            repository.dbHelper.saveConfig(updated)
+        }
+        if (enabled && activeFiles.isNotEmpty()) {
+            val (nextMsg, nextIdx) = CommitMessageAndBadgeHelper.generateCommitMessage(
+                files = activeFiles,
+                alwaysUseFileName = true,
+                stepIndex = commitMessageRotationIndex,
+                previousMessage = _uploaderState.value.commitMessage
+            )
+            commitMessageRotationIndex = nextIdx
+            _uploaderState.update { it.copy(commitMessage = nextMsg) }
+        }
+    }
+
+    fun rotateCommitMessage(filesOverride: List<FileEntry>? = null): String {
+        val files = filesOverride ?: run {
+            val qs = _quickUploadState.value
+            if (qs.isActive) {
+                QuickUploadQueueHelper.mergeForPush(
+                    quickEntries = qs.entries,
+                    legacyEntries = _uploaderState.value.entries,
+                    checkedLegacyPaths = qs.selectedLegacyStagingPaths
+                )
+            } else {
+                _uploaderState.value.entries.filter { it.isSelected }
+            }
+        }
+        val alwaysUseFileName = repository.dbHelper.configState.value.alwaysUseFileNameInCommit
+        val previous = _uploaderState.value.commitMessage
+        val (nextMsg, nextIdx) = CommitMessageAndBadgeHelper.generateCommitMessage(
+            files = files,
+            alwaysUseFileName = alwaysUseFileName,
+            stepIndex = commitMessageRotationIndex,
+            previousMessage = previous
+        )
+        commitMessageRotationIndex = nextIdx
+        _uploaderState.update { it.copy(commitMessage = nextMsg) }
+        return nextMsg
+    }
+
+    fun toggleQuickUploadEntry(path: String, selected: Boolean) {
+        _quickUploadState.update { qs ->
+            qs.copy(
+                entries = qs.entries.map { entry ->
+                    if (entry.path == path) entry.copy(isSelected = selected) else entry
+                }
+            )
+        }
+    }
+
+    fun setAllQuickUploadSelected(selected: Boolean) {
+        _quickUploadState.update { qs ->
+            qs.copy(entries = qs.entries.map { it.copy(isSelected = selected) })
+        }
+    }
+
+    fun removeQuickUploadEntry(path: String) {
+        val current = _quickUploadState.value.entries
+        val target = current.firstOrNull { it.path == path }
+        val legacyPaths = _uploaderState.value.entries.mapNotNull { it.localStagingPath }.toSet()
+        if (
+            target?.localStagingPath != null &&
+            target.localStagingPath !in legacyPaths &&
+            current.count { it.localStagingPath == target.localStagingPath } == 1
+        ) {
+            runCatching { File(target.localStagingPath).delete() }
+        }
+        _quickUploadState.update { qs ->
+            val remaining = qs.entries.filterNot { it.path == path }
+            qs.copy(
+                entries = remaining,
+                selectedLegacyStagingPaths = if (remaining.isEmpty()) emptySet() else qs.selectedLegacyStagingPaths,
+                label = if (remaining.isEmpty()) null else qs.label
+            )
+        }
+    }
+
+    fun clearQuickUploadQueue() {
+        val current = _quickUploadState.value.entries
+        val legacyTempPaths = _uploaderState.value.entries.mapNotNull { it.localStagingPath }.toSet()
+        current.forEach { entry ->
+            val p = entry.localStagingPath
+            if (!p.isNullOrBlank() && p !in legacyTempPaths) {
+                runCatching { File(p).delete() }
+            }
+        }
+        _quickUploadState.value = QuickUploadUiState()
+    }
+
+    fun toggleLegacyStagingForQuickUpload(path: String, checked: Boolean) {
+        _quickUploadState.update { qs ->
+            val next = if (checked) {
+                qs.selectedLegacyStagingPaths + path
+            } else {
+                qs.selectedLegacyStagingPaths - path
+            }
+            qs.copy(selectedLegacyStagingPaths = next)
+        }
+    }
+
+    fun setAllLegacyStagingForQuickUpload(checked: Boolean) {
+        val allPaths = if (checked) _uploaderState.value.entries.map { it.path }.toSet() else emptySet()
+        _quickUploadState.update { qs -> qs.copy(selectedLegacyStagingPaths = allPaths) }
+    }
+
+    fun removeStagedEntriesByPaths(paths: Set<String>) {
+        if (paths.isEmpty()) return
+        val current = _uploaderState.value.entries
+        val remaining = QuickUploadQueueHelper.filterRemainingLegacy(current, paths)
+        val remainingTempPaths = remaining.mapNotNull { it.localStagingPath }.toSet()
+        current.filter { it.path in paths }.forEach { removed ->
+            val temp = removed.localStagingPath
+            if (!temp.isNullOrBlank() && temp !in remainingTempPaths) {
+                runCatching { File(temp).delete() }
+            }
+        }
+        val nextModified = repository.dbHelper.modifiedStagedPaths.value - paths
+        _uploaderState.update { st ->
+            st.copy(
+                entries = remaining,
+                totalStagedBytes = remaining.sumOf { it.size },
+                assignedPartByPath = st.assignedPartByPath - paths
+            )
+        }
+        repository.dbHelper.replaceAllStagedFiles(remaining, nextModified)
+    }
+
     fun renameStagedPath(oldPath: String, nextPath: String) {
         val cleanNext = StagingOperationsHelper.cleanRelativePath(nextPath)
         if (cleanNext.isBlank()) return
@@ -2088,6 +2280,8 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
         branch: String,
         commitMessage: String,
         filesToPush: List<FileEntry>,
+        isQuickUploadBatch: Boolean = false,
+        includedLegacyPaths: Set<String> = emptySet(),
         onError: (String) -> Unit,
         onQueued: () -> Unit
     ) {
@@ -2181,11 +2375,27 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
                                 val sha = info.outputData.getString(UploadWorker.KEY_COMMIT_SHA)
                                 val fullName = info.outputData.getString(UploadWorker.KEY_FULL_NAME)
                                 val count = info.outputData.getInt(UploadWorker.KEY_FILE_COUNT, filesToPush.size)
+                                if (isQuickUploadBatch) {
+                                    // Bersihkan antrean Quick Upload & hapus HANYA item staging lama yang ikut dicentang
+                                    if (includedLegacyPaths.isNotEmpty()) {
+                                        removeStagedEntriesByPaths(includedLegacyPaths)
+                                    }
+                                    clearQuickUploadQueue()
+                                }
+                                // Putar saran pesan commit baru untuk push berikutnya
+                                val (nextCommitMsg, nextCommitIdx) = CommitMessageAndBadgeHelper.generateCommitMessage(
+                                    files = emptyList(),
+                                    alwaysUseFileName = false,
+                                    stepIndex = commitMessageRotationIndex,
+                                    previousMessage = _uploaderState.value.commitMessage
+                                )
+                                commitMessageRotationIndex = nextCommitIdx
                                 _uploaderState.update {
                                     it.copy(
                                         isUploading = false,
                                         progressPercent = 100,
                                         stageText = "Push selesai!",
+                                        commitMessage = nextCommitMsg,
                                         lastSuccessResult = CommitResult(
                                             success = true,
                                             commitSha = sha,

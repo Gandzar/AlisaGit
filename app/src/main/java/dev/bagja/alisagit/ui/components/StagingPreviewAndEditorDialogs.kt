@@ -119,6 +119,7 @@ fun SharedStagingFileItemCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    TrailingNumberFileBadge(fileNameOrPath = entry.path)
                     Text(
                         text = titleOverride,
                         fontFamily = FontFamily.Monospace,

@@ -90,7 +90,8 @@ data class AppConfigEntity(
     val enableFullscreenDynamicNotification: Boolean = true,
     val fsShowAllTabsPortrait: Boolean = true,
     val fsShowAllTabsLandscape: Boolean = true,
-    val fsVisibleTabsCsv: String = DEFAULT_FS_VISIBLE_TABS_CSV
+    val fsVisibleTabsCsv: String = DEFAULT_FS_VISIBLE_TABS_CSV,
+    val alwaysUseFileNameInCommit: Boolean = false
 ) {
     val fsVisibleTabKeys: Set<String>
         get() = fsVisibleTabsCsv
@@ -141,7 +142,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
 
     companion object {
         const val DATABASE_NAME = "kruzenlab_backend.db"
-        const val DATABASE_VERSION = 16
+        const val DATABASE_VERSION = 17
         private val gson = Gson()
 
         private const val TABLE_CONFIG = "app_config"
@@ -222,6 +223,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         private const val COL_FS_SHOW_ALL_PORTRAIT = "fs_show_all_tabs_portrait"
         private const val COL_FS_SHOW_ALL_LANDSCAPE = "fs_show_all_tabs_landscape"
         private const val COL_FS_VISIBLE_TABS_CSV = "fs_visible_tabs_csv"
+        private const val COL_ALWAYS_USE_FILENAME_COMMIT = "always_use_filename_commit"
 
         private const val TABLE_ACCOUNTS = "saved_accounts"
         private const val COL_ACC_LOGIN = "login"
@@ -432,7 +434,8 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                 $COL_ENABLE_FS_DYNAMIC_NOTIF INTEGER DEFAULT 1,
                 $COL_FS_SHOW_ALL_PORTRAIT INTEGER DEFAULT 1,
                 $COL_FS_SHOW_ALL_LANDSCAPE INTEGER DEFAULT 1,
-                $COL_FS_VISIBLE_TABS_CSV TEXT DEFAULT '${AppConfigEntity.DEFAULT_FS_VISIBLE_TABS_CSV}'
+                $COL_FS_VISIBLE_TABS_CSV TEXT DEFAULT '${AppConfigEntity.DEFAULT_FS_VISIBLE_TABS_CSV}',
+                $COL_ALWAYS_USE_FILENAME_COMMIT INTEGER DEFAULT 0
             )
             """.trimIndent()
         )
@@ -565,6 +568,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_FS_SHOW_ALL_PORTRAIT, 1)
             put(COL_FS_SHOW_ALL_LANDSCAPE, 1)
             put(COL_FS_VISIBLE_TABS_CSV, AppConfigEntity.DEFAULT_FS_VISIBLE_TABS_CSV)
+            put(COL_ALWAYS_USE_FILENAME_COMMIT, 0)
         }
         db.insertWithOnConflict(TABLE_CONFIG, null, initialValues, SQLiteDatabase.CONFLICT_IGNORE)
     }
@@ -778,6 +782,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                 "TEXT DEFAULT '${AppConfigEntity.DEFAULT_FS_VISIBLE_TABS_CSV}'"
             )
         }
+        if (oldVersion < 17) {
+            ensureTableColumn(db, TABLE_CONFIG, COL_ALWAYS_USE_FILENAME_COMMIT, "INTEGER DEFAULT 0")
+        }
     }
 
     private fun android.database.Cursor.getIntOrDefault(col: String, default: Int): Int {
@@ -905,7 +912,8 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                     fsVisibleTabsCsv = cursor.getStringOrDefault(
                         COL_FS_VISIBLE_TABS_CSV,
                         AppConfigEntity.DEFAULT_FS_VISIBLE_TABS_CSV
-                    )
+                    ),
+                    alwaysUseFileNameInCommit = cursor.getIntOrDefault(COL_ALWAYS_USE_FILENAME_COMMIT, 0) == 1
                 )
                 _configState.value = entity
             }
@@ -1002,6 +1010,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_FS_SHOW_ALL_PORTRAIT, if (normalized.fsShowAllTabsPortrait) 1 else 0)
             put(COL_FS_SHOW_ALL_LANDSCAPE, if (normalized.fsShowAllTabsLandscape) 1 else 0)
             put(COL_FS_VISIBLE_TABS_CSV, normalized.fsVisibleTabsCsv)
+            put(COL_ALWAYS_USE_FILENAME_COMMIT, if (normalized.alwaysUseFileNameInCommit) 1 else 0)
         }
         val rows = db.update(TABLE_CONFIG, values, "$COL_ID = 1", null)
         if (rows == 0) {

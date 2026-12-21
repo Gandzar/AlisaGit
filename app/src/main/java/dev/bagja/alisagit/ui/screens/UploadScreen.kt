@@ -51,6 +51,7 @@ import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.navigation.Screen
 import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.util.FolderImporter
+import dev.bagja.alisagit.util.QuickUploadQueueHelper
 import dev.bagja.alisagit.util.StagingOperationsHelper
 import dev.bagja.alisagit.util.WorkflowTemplateGenerator
 import dev.bagja.alisagit.util.ZipExtractor
@@ -82,6 +83,7 @@ fun UploadScreen(
 
     val appConfig by appViewModel.repository.dbHelper.configState.collectAsState()
     val state by appViewModel.uploaderState.collectAsState()
+    val quickUploadState by appViewModel.quickUploadState.collectAsState()
     val pendingZipQueue by appViewModel.pendingZipQueue.collectAsState()
     val pendingConflictBatch by appViewModel.pendingConflictBatch.collectAsState()
     val vmIntakeProgress by appViewModel.intakeProgress.collectAsState()
@@ -140,15 +142,42 @@ fun UploadScreen(
         normalizedRepoName.isNotEmpty() && normalizedRepoName.matches(Regex("^[A-Za-z0-9._-]{1,100}$"))
     }
 
+    val isQuickUploadActive = quickUploadState.isActive
     val isSplitMode = state.splitParts.isNotEmpty()
-    val chosenEntries = remember(state.entries, state.assignedPartByPath, isSplitMode) {
-        if (isSplitMode) {
-            state.entries.filter { state.assignedPartByPath.containsKey(it.path) }
-        } else {
-            state.entries.filter { it.isSelected }
+    val effectiveSplitMode = isSplitMode && !isQuickUploadActive
+    val checkedLegacyPaths = remember(quickUploadState.selectedLegacyStagingPaths, state.entries) {
+        val valid = state.entries.map { it.path }.toSet()
+        quickUploadState.selectedLegacyStagingPaths.filter { it in valid }.toSet()
+    }
+    val quickSelectedCount = remember(quickUploadState.entries) {
+        quickUploadState.entries.count { it.isSelected }
+    }
+    val chosenEntries = remember(
+        state.entries,
+        state.assignedPartByPath,
+        isSplitMode,
+        isQuickUploadActive,
+        quickUploadState.entries,
+        checkedLegacyPaths
+    ) {
+        when {
+            isQuickUploadActive -> QuickUploadQueueHelper.mergeForPush(
+                quickEntries = quickUploadState.entries,
+                legacyEntries = state.entries,
+                checkedLegacyPaths = checkedLegacyPaths
+            )
+            isSplitMode -> state.entries.filter { state.assignedPartByPath.containsKey(it.path) }
+            else -> state.entries.filter { it.isSelected }
         }
     }
     val chosenTotalBytes = remember(chosenEntries) { chosenEntries.sumOf { it.size } }
+    val chosenPathsSignature = remember(chosenEntries) { chosenEntries.map { it.path } }
+
+    LaunchedEffect(appConfig.alwaysUseFileNameInCommit, chosenPathsSignature) {
+        if (appConfig.alwaysUseFileNameInCommit && chosenEntries.isNotEmpty()) {
+            appViewModel.rotateCommitMessage(filesOverride = chosenEntries)
+        }
+    }
 
     val garbageScan = remember(state.entries) {
         appViewModel.scanStagedGarbage()
@@ -336,11 +365,22 @@ fun UploadScreen(
             branch = state.branchName,
             commitMessage = state.commitMessage,
             filesToPush = finalFiles,
+            isQuickUploadBatch = isQuickUploadActive,
+            includedLegacyPaths = if (isQuickUploadActive) checkedLegacyPaths else emptySet(),
             onError = { err ->
                 toastController.showError("Push gagal: $err")
             },
             onQueued = {
-                toastController.showInfo("Upload berjalan di background (WakeLock aktif)", isLoading = false)
+                val msg = if (isQuickUploadActive) {
+                    val summary = QuickUploadQueueHelper.summarizePushSelection(
+                        quickSelectedCount = quickSelectedCount,
+                        legacyCheckedCount = checkedLegacyPaths.size
+                    )
+                    "Quick Upload berjalan ($summary) · staging tidak dicentang tetap aman"
+                } else {
+                    "Upload berjalan di background (WakeLock aktif)"
+                }
+                toastController.showInfo(msg, isLoading = false)
             }
         )
     }
@@ -906,8 +946,33 @@ fun UploadScreen(
             }
         }
 
-        // "Files to push" Card — Consistent Full Inline File Manager or Compact Folder Summary
-        if (state.entries.isNotEmpty()) {
+        // Isolated Quick Upload (Share) Section + Separate Unchecked Legacy Staging Card
+        if (isQuickUploadActive) {
+            item(key = "quick_upload_isolated_section") {
+                QuickUploadIsolatedSection(
+                    quickUploadState = quickUploadState,
+                    legacyStagingEntries = state.entries,
+                    onToggleQuickEntry = appViewModel::toggleQuickUploadEntry,
+                    onToggleAllQuickEntries = appViewModel::setAllQuickUploadSelected,
+                    onRemoveQuickEntry = { path ->
+                        appViewModel.removeQuickUploadEntry(path)
+                    },
+                    onClearQuickUpload = {
+                        appViewModel.clearQuickUploadQueue()
+                        toastController.showInfo(
+                            if (state.entries.isNotEmpty()) {
+                                "Antrean Quick Upload dibersihkan (staging proyek lama tetap aman)"
+                            } else {
+                                "Antrean Quick Upload dibersihkan"
+                            }
+                        )
+                    },
+                    onToggleLegacyEntry = appViewModel::toggleLegacyStagingForQuickUpload,
+                    onToggleAllLegacyEntries = appViewModel::setAllLegacyStagingForQuickUpload
+                )
+            }
+        } else if (state.entries.isNotEmpty()) {
+            // "Files to push" Card — Consistent Full Inline File Manager or Compact Folder Summary
             item(key = "files_preview_folder_summaries") {
                 if (appConfig.enableInlineUploadFileManager) {
                     InlineStagingBrowserSection(
@@ -1363,29 +1428,79 @@ fun UploadScreen(
                             label = { Text("Pesan Commit") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = {
+                                        appViewModel.rotateCommitMessage(filesOverride = chosenEntries)
+                                        toastController.showSuccess("Pesan commit diganti!")
+                                    },
+                                    modifier = Modifier.testTag("rotate_commit_message_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Shuffle,
+                                        contentDescription = "Ganti pesan commit",
+                                        tint = palette.readableInk(palette.rose),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth().testTag("commit_message_input")
                         )
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    val nextChecked = !appConfig.alwaysUseFileNameInCommit
+                                    appViewModel.setAlwaysUseFileNameInCommit(nextChecked, chosenEntries)
+                                }
+                                .padding(end = 8.dp)
+                                .testTag("always_use_filename_commit_row")
+                        ) {
+                            Checkbox(
+                                checked = appConfig.alwaysUseFileNameInCommit,
+                                onCheckedChange = { checked ->
+                                    appViewModel.setAlwaysUseFileNameInCommit(checked, chosenEntries)
+                                },
+                                modifier = Modifier.testTag("always_use_filename_commit_checkbox")
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Selalu pakai nama file untuk pesan commit",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = palette.dark
+                                )
+                                Text(
+                                    text = "Otomatis gunakan nama file terpilih dengan variasi kata yang berganti-ganti",
+                                    fontSize = 10.sp,
+                                    color = palette.textMuted,
+                                    lineHeight = 13.sp
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = {
-                                    val count = chosenEntries.size
-                                    val hasCode = chosenEntries.any { it.path.endsWith(".kt") || it.path.endsWith(".ts") || it.path.endsWith(".js") }
-                                    val smartMsg = if (hasCode) "feat: update core module and components ($count files)"
-                                    else "chore: sync project structure and documentation ($count files)"
-                                    appViewModel.updateUploader { it.copy(commitMessage = smartMsg) }
-                                    toastController.showSuccess("Saran commit diterapkan!")
+                                    appViewModel.rotateCommitMessage(filesOverride = chosenEntries)
+                                    toastController.showSuccess("Pesan commit baru diterapkan!")
                                 },
                                 colors = palette.outlinedActionColors(),
                                 border = palette.outlinedActionBorder(),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).testTag("smart_commit_btn")
                             ) {
                                 Icon(Icons.Default.AutoAwesome, null, tint = palette.readableInk(palette.rose), modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Smart Commit", fontSize = 10.sp)
+                                Text("Ganti / Smart", fontSize = 10.sp, maxLines = 1)
                             }
 
                             OutlinedButton(
@@ -1534,10 +1649,10 @@ fun UploadScreen(
 
                     Button(
                         onClick = {
-                            if (isSplitMode) showSplitCommitConfirmDialog = true
+                            if (effectiveSplitMode) showSplitCommitConfirmDialog = true
                             else showCommitConfirmDialog = true
                         },
-                        enabled = if (isSplitMode) canStartSplit else canStartSingle,
+                        enabled = if (effectiveSplitMode) canStartSplit else canStartSingle,
                         colors = palette.primaryButtonColors(),
                         shape = RoundedCornerShape(22.dp),
                         modifier = Modifier
@@ -1557,10 +1672,24 @@ fun UploadScreen(
                         } else {
                             Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
+                            val btnLabel = when {
+                                isQuickUploadActive -> {
+                                    val summary = if (checkedLegacyPaths.isNotEmpty()) {
+                                        "$quickSelectedCount + ${checkedLegacyPaths.size} staging"
+                                    } else {
+                                        "$quickSelectedCount file"
+                                    }
+                                    "Push Quick Upload ($summary) ⚡"
+                                }
+                                effectiveSplitMode -> "Push Berurutan (${state.splitParts.size} Bagian) ⚡"
+                                else -> "Push Background ke GitHub ⚡"
+                            }
                             Text(
-                                text = if (isSplitMode) "Push Berurutan (${state.splitParts.size} Bagian) ⚡" else "Push Background ke GitHub ⚡",
+                                text = btnLabel,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1701,9 +1830,22 @@ fun UploadScreen(
     // Modal: Confirmation for Single Background Push
     if (showCommitConfirmDialog) {
         val targetName = if (state.repoMode == "new") normalizedRepoName else state.selectedExistingRepo?.fullName ?: "repo"
+        val confirmMessage = if (isQuickUploadActive) {
+            val summary = QuickUploadQueueHelper.summarizePushSelection(
+                quickSelectedCount = quickSelectedCount,
+                legacyCheckedCount = checkedLegacyPaths.size
+            )
+            val keptLegacyCount = (state.entries.size - checkedLegacyPaths.size).coerceAtLeast(0)
+            val keptNote = if (keptLegacyCount > 0) {
+                " $keptLegacyCount item staging lama yang tidak dicentang akan tetap tersimpan aman."
+            } else ""
+            "Push $summary ke $targetName (branch: ${state.branchName})?$keptNote"
+        } else {
+            "Push ${chosenEntries.size} berkas ke $targetName (branch: ${state.branchName}) via WorkManager & WakeLock anti-putus?"
+        }
         UniversalConfirmDialog(
-            title = "Konfirmasi Background Batch Push",
-            message = "Push ${chosenEntries.size} berkas ke $targetName (branch: ${state.branchName}) via WorkManager & WakeLock anti-putus?",
+            title = if (isQuickUploadActive) "Konfirmasi Quick Upload" else "Konfirmasi Background Batch Push",
+            message = confirmMessage,
             confirmText = "Push Sekarang",
             onConfirm = { executeBackgroundPush() },
             onDismiss = { showCommitConfirmDialog = false }
