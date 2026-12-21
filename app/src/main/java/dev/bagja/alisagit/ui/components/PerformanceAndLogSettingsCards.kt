@@ -397,6 +397,88 @@ fun UploadAndAboutSettingsCard(
             },
             testTagName = "settings_checkbox_about_base_card"
         )
+
+        HorizontalDivider(color = palette.border)
+
+        Text(
+            text = "⚡ Mode Download Turbo & Streaming (Anti-Batas RAM)",
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            color = palette.dark
+        )
+        ThinHighlightText(
+            text = "Android membatasi RAM tiap aplikasi. Mode ini menulis file langsung ke disk (hampir 0 MB RAM) dan memecah unduhan ke beberapa koneksi paralel seperti Chrome/IDM agar lebih cepat.",
+            color = palette.textMuted
+        )
+
+        RepoSyncCheckboxRow(
+            title = "Aktifkan Download Turbo Paralel (Zero-RAM Buffer)",
+            subtitle = "Gunakan multi-koneksi HTTP Range otomatis untuk artifak besar (>= 2 MB) dan fallback aman ke streaming 1 jalur jika server tidak mendukung Range.",
+            checked = configState.enableTurboStreamingDownload,
+            onCheckedChange = { checked ->
+                onUpdateConfig { it.copy(enableTurboStreamingDownload = checked) }
+            },
+            testTagName = "settings_checkbox_turbo_download"
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Jumlah Koneksi Paralel",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.dark
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(2, 4, 6, 8).forEach { conns ->
+                    FilterChip(
+                        selected = configState.turboDownloadConnections == conns,
+                        enabled = configState.enableTurboStreamingDownload,
+                        onClick = {
+                            onUpdateConfig { it.copy(turboDownloadConnections = conns) }
+                        },
+                        label = { Text("${conns}x", fontSize = 11.sp) },
+                        colors = palette.filterChipColors(selectedContainer = palette.rose),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_turbo_conn_$conns")
+                    )
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Ukuran Buffer Streaming Disk",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.dark
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(64, 128, 256, 512).forEach { kb ->
+                    FilterChip(
+                        selected = configState.turboBufferSizeKb == kb,
+                        onClick = {
+                            onUpdateConfig { it.copy(turboBufferSizeKb = kb) }
+                        },
+                        label = { Text("$kb KB", fontSize = 11.sp) },
+                        colors = palette.filterChipColors(selectedContainer = palette.rose),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_turbo_buffer_$kb")
+                    )
+                }
+            }
+        }
     }
 }
 

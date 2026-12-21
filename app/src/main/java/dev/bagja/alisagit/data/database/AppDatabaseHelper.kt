@@ -91,7 +91,10 @@ data class AppConfigEntity(
     val fsShowAllTabsPortrait: Boolean = true,
     val fsShowAllTabsLandscape: Boolean = true,
     val fsVisibleTabsCsv: String = DEFAULT_FS_VISIBLE_TABS_CSV,
-    val alwaysUseFileNameInCommit: Boolean = false
+    val alwaysUseFileNameInCommit: Boolean = false,
+    val enableTurboStreamingDownload: Boolean = true,
+    val turboDownloadConnections: Int = 6,
+    val turboBufferSizeKb: Int = 256
 ) {
     val fsVisibleTabKeys: Set<String>
         get() = fsVisibleTabsCsv
@@ -142,7 +145,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
 
     companion object {
         const val DATABASE_NAME = "kruzenlab_backend.db"
-        const val DATABASE_VERSION = 17
+        const val DATABASE_VERSION = 18
         private val gson = Gson()
 
         private const val TABLE_CONFIG = "app_config"
@@ -224,6 +227,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         private const val COL_FS_SHOW_ALL_LANDSCAPE = "fs_show_all_tabs_landscape"
         private const val COL_FS_VISIBLE_TABS_CSV = "fs_visible_tabs_csv"
         private const val COL_ALWAYS_USE_FILENAME_COMMIT = "always_use_filename_commit"
+        private const val COL_ENABLE_TURBO_DOWNLOAD = "enable_turbo_streaming_download"
+        private const val COL_TURBO_CONNECTIONS = "turbo_download_connections"
+        private const val COL_TURBO_BUFFER_KB = "turbo_buffer_size_kb"
 
         private const val TABLE_ACCOUNTS = "saved_accounts"
         private const val COL_ACC_LOGIN = "login"
@@ -435,7 +441,10 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                 $COL_FS_SHOW_ALL_PORTRAIT INTEGER DEFAULT 1,
                 $COL_FS_SHOW_ALL_LANDSCAPE INTEGER DEFAULT 1,
                 $COL_FS_VISIBLE_TABS_CSV TEXT DEFAULT '${AppConfigEntity.DEFAULT_FS_VISIBLE_TABS_CSV}',
-                $COL_ALWAYS_USE_FILENAME_COMMIT INTEGER DEFAULT 0
+                $COL_ALWAYS_USE_FILENAME_COMMIT INTEGER DEFAULT 0,
+                $COL_ENABLE_TURBO_DOWNLOAD INTEGER DEFAULT 1,
+                $COL_TURBO_CONNECTIONS INTEGER DEFAULT 6,
+                $COL_TURBO_BUFFER_KB INTEGER DEFAULT 256
             )
             """.trimIndent()
         )
@@ -569,6 +578,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_FS_SHOW_ALL_LANDSCAPE, 1)
             put(COL_FS_VISIBLE_TABS_CSV, AppConfigEntity.DEFAULT_FS_VISIBLE_TABS_CSV)
             put(COL_ALWAYS_USE_FILENAME_COMMIT, 0)
+            put(COL_ENABLE_TURBO_DOWNLOAD, 1)
+            put(COL_TURBO_CONNECTIONS, 6)
+            put(COL_TURBO_BUFFER_KB, 256)
         }
         db.insertWithOnConflict(TABLE_CONFIG, null, initialValues, SQLiteDatabase.CONFLICT_IGNORE)
     }
@@ -785,6 +797,11 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         if (oldVersion < 17) {
             ensureTableColumn(db, TABLE_CONFIG, COL_ALWAYS_USE_FILENAME_COMMIT, "INTEGER DEFAULT 0")
         }
+        if (oldVersion < 18) {
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_TURBO_DOWNLOAD, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_TURBO_CONNECTIONS, "INTEGER DEFAULT 6")
+            ensureTableColumn(db, TABLE_CONFIG, COL_TURBO_BUFFER_KB, "INTEGER DEFAULT 256")
+        }
     }
 
     private fun android.database.Cursor.getIntOrDefault(col: String, default: Int): Int {
@@ -913,7 +930,10 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                         COL_FS_VISIBLE_TABS_CSV,
                         AppConfigEntity.DEFAULT_FS_VISIBLE_TABS_CSV
                     ),
-                    alwaysUseFileNameInCommit = cursor.getIntOrDefault(COL_ALWAYS_USE_FILENAME_COMMIT, 0) == 1
+                    alwaysUseFileNameInCommit = cursor.getIntOrDefault(COL_ALWAYS_USE_FILENAME_COMMIT, 0) == 1,
+                    enableTurboStreamingDownload = cursor.getIntOrDefault(COL_ENABLE_TURBO_DOWNLOAD, 1) == 1,
+                    turboDownloadConnections = cursor.getIntOrDefault(COL_TURBO_CONNECTIONS, 6).coerceIn(1, 8),
+                    turboBufferSizeKb = cursor.getIntOrDefault(COL_TURBO_BUFFER_KB, 256).coerceIn(64, 512)
                 )
                 _configState.value = entity
             }
@@ -1011,6 +1031,9 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_FS_SHOW_ALL_LANDSCAPE, if (normalized.fsShowAllTabsLandscape) 1 else 0)
             put(COL_FS_VISIBLE_TABS_CSV, normalized.fsVisibleTabsCsv)
             put(COL_ALWAYS_USE_FILENAME_COMMIT, if (normalized.alwaysUseFileNameInCommit) 1 else 0)
+            put(COL_ENABLE_TURBO_DOWNLOAD, if (normalized.enableTurboStreamingDownload) 1 else 0)
+            put(COL_TURBO_CONNECTIONS, normalized.turboDownloadConnections.coerceIn(1, 8))
+            put(COL_TURBO_BUFFER_KB, normalized.turboBufferSizeKb.coerceIn(64, 512))
         }
         val rows = db.update(TABLE_CONFIG, values, "$COL_ID = 1", null)
         if (rows == 0) {

@@ -21,6 +21,8 @@ import dev.bagja.alisagit.util.LogTxtDownloadScope
 import dev.bagja.alisagit.util.NotificationHelper
 import dev.bagja.alisagit.util.PublicDownloadsHelper
 import dev.bagja.alisagit.util.SealedBoxCrypto
+import dev.bagja.alisagit.util.TurboDownloadConfig
+import dev.bagja.alisagit.util.TurboDownloadEngine
 import dev.bagja.alisagit.util.UnifiedImportUtils
 import dev.bagja.alisagit.util.UploadBatchItem
 import dev.bagja.alisagit.util.ZipExtractor
@@ -1771,32 +1773,36 @@ jobs:
                 }
                 onProgress("Mengekstrak isi ZIP...", 65, null)
             } else {
-                val resp = api.downloadArtifactZip("Bearer $currentToken", owner, repo, artifact.id)
-                if (!resp.isSuccessful || resp.body() == null) {
-                    return@withContext Result.failure(Exception("Gagal mengunduh artifact ZIP (HTTP ${resp.code()})"))
-                }
-                val body = resp.body()!!
-                val totalLen = body.contentLength().takeIf { it > 0 } ?: artifact.sizeInBytes
-                var bytesReadTotal = 0L
-                var lastReportedPct = 5
-                body.byteStream().use { input ->
-                    FileOutputStream(tempZip).use { output ->
-                        val buf = ByteArray(8192)
-                        var n: Int
-                        while (input.read(buf).also { n = it } != -1) {
-                            output.write(buf, 0, n)
-                            bytesReadTotal += n
-                            val pct = ProgressMath.streamDownloadPercent(bytesReadTotal, totalLen, 5, 62)
-                            if (pct > lastReportedPct) {
-                                lastReportedPct = pct
-                                onProgress(
-                                    "Mengunduh artifak ${artifact.name}...",
-                                    pct,
-                                    ZipExtractor.formatSize(bytesReadTotal)
-                                )
-                            }
-                        }
+                val cfg = dbHelper.configState.value
+                val baseApi = cfg.githubApiUrl.trimEnd('/')
+                val artifactApiUrl = "$baseApi/repos/$owner/$repo/actions/artifacts/${artifact.id}/zip"
+                val turboCfg = TurboDownloadConfig(
+                    enableParallelStreaming = cfg.enableTurboStreamingDownload,
+                    maxConnections = cfg.turboDownloadConnections,
+                    bufferSizeKb = cfg.turboBufferSizeKb
+                )
+                val dlRes = TurboDownloadEngine.downloadGitHubArtifact(
+                    apiUrl = artifactApiUrl,
+                    authHeader = "Bearer $currentToken",
+                    destFile = tempZip,
+                    expectedSizeBytes = artifact.sizeInBytes,
+                    config = turboCfg,
+                    onProgress = { readBytes, totalBytes, speedBps, threads ->
+                        val effectiveTotal = totalBytes.takeIf { it > 0L } ?: artifact.sizeInBytes
+                        val pct = ProgressMath.streamDownloadPercent(readBytes, effectiveTotal, 5, 62)
+                        val modeTag = if (threads > 1) "⚡${threads}x" else "Streaming"
+                        val speedLabel = TurboDownloadEngine.formatSpeed(speedBps)
+                        onProgress(
+                            "Mengunduh ${artifact.name} ($modeTag)...",
+                            pct,
+                            "${ZipExtractor.formatSize(readBytes)} · $speedLabel"
+                        )
                     }
+                )
+                if (dlRes.isFailure) {
+                    return@withContext Result.failure(
+                        dlRes.exceptionOrNull() ?: Exception("Gagal mengunduh artifact ZIP")
+                    )
                 }
             }
 
@@ -1807,9 +1813,9 @@ jobs:
             val zipTotalBytes = tempZip.length().coerceAtLeast(1L)
             var extractedIdx = 0
 
-            ZipInputStream(FileInputStream(tempZip)).use { zis ->
+            ZipInputStream(FileInputStream(tempZip).buffered(128 * 1024)).use { zis ->
                 var entry = zis.nextEntry
-                val buf = ByteArray(8192)
+                val buf = ByteArray(128 * 1024)
                 var extractedBytesAcc = 0L
                 while (entry != null) {
                     if (!entry.isDirectory) {
@@ -2105,34 +2111,36 @@ jobs:
         }
 
         try {
-            val authHeader = "Bearer $currentToken"
-            val resp = api.downloadArtifactZip("Bearer $currentToken", owner, repo, artifact.id)
-            if (!resp.isSuccessful || resp.body() == null) {
-                return@withContext Result.failure(Exception("Gagal mengunduh artifak (HTTP ${resp.code()})"))
-            }
-
-            val body = resp.body()!!
-            val totalLen = body.contentLength().takeIf { it > 0 } ?: artifact.sizeInBytes
-            var readTotal = 0L
-            var lastPct = 5
-            body.byteStream().use { input ->
-                FileOutputStream(destFile).use { output ->
-                    val buf = ByteArray(8192)
-                    var n: Int
-                    while (input.read(buf).also { n = it } != -1) {
-                        output.write(buf, 0, n)
-                        readTotal += n
-                        val pct = ProgressMath.streamDownloadPercent(readTotal, totalLen, 5, 96)
-                        if (pct > lastPct) {
-                            lastPct = pct
-                            onProgress(
-                                "Mengunduh $fileName...",
-                                pct,
-                                ZipExtractor.formatSize(readTotal)
-                            )
-                        }
-                    }
+            val cfg = dbHelper.configState.value
+            val baseApi = cfg.githubApiUrl.trimEnd('/')
+            val artifactApiUrl = "$baseApi/repos/$owner/$repo/actions/artifacts/${artifact.id}/zip"
+            val turboCfg = TurboDownloadConfig(
+                enableParallelStreaming = cfg.enableTurboStreamingDownload,
+                maxConnections = cfg.turboDownloadConnections,
+                bufferSizeKb = cfg.turboBufferSizeKb
+            )
+            val dlRes = TurboDownloadEngine.downloadGitHubArtifact(
+                apiUrl = artifactApiUrl,
+                authHeader = "Bearer $currentToken",
+                destFile = destFile,
+                expectedSizeBytes = artifact.sizeInBytes,
+                config = turboCfg,
+                onProgress = { readBytes, totalBytes, speedBps, threads ->
+                    val effectiveTotal = totalBytes.takeIf { it > 0L } ?: artifact.sizeInBytes
+                    val pct = ProgressMath.streamDownloadPercent(readBytes, effectiveTotal, 5, 96)
+                    val modeTag = if (threads > 1) "⚡${threads}x" else "Streaming"
+                    val speedLabel = TurboDownloadEngine.formatSpeed(speedBps)
+                    onProgress(
+                        "Mengunduh $fileName ($modeTag)...",
+                        pct,
+                        "${ZipExtractor.formatSize(readBytes)} · $speedLabel"
+                    )
                 }
+            )
+            if (dlRes.isFailure) {
+                return@withContext Result.failure(
+                    dlRes.exceptionOrNull() ?: Exception("Gagal mengunduh artifak")
+                )
             }
 
             val rec = DownloadRecord(
