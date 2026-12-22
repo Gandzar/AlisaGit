@@ -77,7 +77,13 @@ fun LoginScreen(
             .fillMaxSize()
             .background(if (tokens.isGlass) Color.Transparent else palette.cream)
             .verticalScroll(scrollState)
-            .padding(if (tokens.isCompact) 14.dp else 20.dp)
+            .imePadding()
+            .padding(
+                start = if (tokens.isCompact) 14.dp else 20.dp,
+                end = if (tokens.isCompact) 14.dp else 20.dp,
+                top = if (tokens.isCompact) 14.dp else 20.dp,
+                bottom = 88.dp
+            )
             .testTag("login_screen"),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

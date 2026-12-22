@@ -3837,6 +3837,7 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
         force: Boolean = false,
         onExpired: () -> Unit = {}
     ) {
+        if (!force && !repository.dbHelper.configState.value.enableAutoPingSession) return
         val now = System.currentTimeMillis()
         if (!force && !TokenAutoPingGuard.shouldPing(now)) return
         TokenAutoPingGuard.markPinged(now)

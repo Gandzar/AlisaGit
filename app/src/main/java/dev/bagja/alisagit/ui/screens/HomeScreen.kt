@@ -52,7 +52,8 @@ fun HomeScreen(
             .fillMaxSize()
             .background(if (tokens.isGlass) Color.Transparent else palette.cream)
             .verticalScroll(scrollState)
-            .padding(bottom = 48.dp)
+            .imePadding()
+            .padding(bottom = 88.dp)
             .testTag("home_screen")
     ) {
         // Hero Section

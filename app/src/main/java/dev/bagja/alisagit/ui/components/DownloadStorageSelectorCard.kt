@@ -65,10 +65,12 @@ private fun classifySavedLabel(treeUriString: String, label: String): StorageKin
  * - Folder picker via Android SAF OpenDocumentTree with persistable permissions
  * - Safe Reset to default Download/ folder
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadStorageSelectorCard(
     configState: AppConfigEntity,
     compact: Boolean = false,
+    compactRowWithSheet: Boolean = false,
     modifier: Modifier = Modifier,
     onConfigUpdated: (AppConfigEntity) -> Unit = {}
 ) {
@@ -121,6 +123,114 @@ fun DownloadStorageSelectorCard(
             dbHelper.saveConfig(next)
             onConfigUpdated(next)
         }
+    }
+
+    var showEditSheet by remember { mutableStateOf(false) }
+
+    val shortSummaryText = when {
+        !configState.enableCustomDownloadStorage -> "Bawaan • Download/ Lokal"
+        activeMode == DownloadStorageMode.ASK_EVERY_TIME -> "Tanya tiap unduh"
+        configState.customDownloadLocationLabel.isNotBlank() -> "${savedKind.badge} • ${configState.customDownloadLocationLabel}"
+        else -> "Belum memilih folder"
+    }
+
+    if (compactRowWithSheet) {
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .testTag("download_storage_compact_row"),
+            shape = RoundedCornerShape(14.dp),
+            color = palette.cardBg,
+            border = BorderStroke(
+                1.dp,
+                if (configState.enableCustomDownloadStorage) palette.rose.copy(alpha = 0.55f) else palette.border
+            )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = if (configState.enableCustomDownloadStorage) {
+                        if (activeMode == DownloadStorageMode.ASK_EVERY_TIME) Icons.Rounded.DriveFileMove else kindIcon
+                    } else Icons.Rounded.Folder,
+                    contentDescription = "Mode Pilih Penyimpanan",
+                    tint = if (configState.enableCustomDownloadStorage) palette.rose else palette.dark,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = shortSummaryText,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.dark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = { showEditSheet = true },
+                    modifier = Modifier.testTag("download_storage_edit_sheet_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Kelola Mode Penyimpanan",
+                        tint = palette.rose,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Switch(
+                    checked = configState.enableCustomDownloadStorage,
+                    onCheckedChange = { enabled ->
+                        updateCfg { it.copy(enableCustomDownloadStorage = enabled) }
+                    },
+                    modifier = Modifier.testTag("download_storage_switch_compact")
+                )
+            }
+        }
+
+        if (showEditSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showEditSheet = false },
+                containerColor = palette.cardBg,
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                modifier = Modifier.testTag("download_storage_edit_sheet")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Kelola Mode Pilih Penyimpanan",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.dark
+                        )
+                        IconButton(onClick = { showEditSheet = false }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = palette.dark)
+                        }
+                    }
+                    DownloadStorageSelectorCard(
+                        configState = configState,
+                        compact = false,
+                        compactRowWithSheet = false,
+                        onConfigUpdated = onConfigUpdated
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+            }
+        }
+        return
     }
 
     Surface(

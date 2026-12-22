@@ -211,130 +211,164 @@ fun DownloadsScreen(
 
     val sdf = remember { SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()) }
 
-    Column(
+    val perf = LocalAppPerformance.current
+    val scopePersist = rememberCoroutineScope()
+    val filteredDownloads = remember(downloads, downloadSearchQuery, downloadTypeFilter) {
+        val q = downloadSearchQuery.trim()
+        downloads.filter { item ->
+            val matchesType = when (downloadTypeFilter) {
+                "ALL" -> true
+                "OTHER" -> item.fileType !in listOf("apk", "zip", "log")
+                else -> item.fileType.equals(downloadTypeFilter, ignoreCase = true)
+            }
+            val matchesQuery = q.isEmpty() ||
+                item.fileName.contains(q, ignoreCase = true) ||
+                item.repoFullName.contains(q, ignoreCase = true) ||
+                item.fileType.contains(q, ignoreCase = true)
+            matchesType && matchesQuery
+        }
+    }
+
+    val downloadsControlBlock: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${perf.appName.uppercase()} DOWNLOADS ⚡",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.rose,
+                        letterSpacing = 1.5.sp
+                    )
+                    Text(
+                        text = "Artifak & Unduhan (${downloads.size})",
+                        fontFamily = FontFamily.SansSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        color = palette.dark
+                    )
+                    ThinHighlightText("Ekstrak (Unzip) atau simpan ZIP utuh langsung ke folder HP.", color = palette.textMuted)
+                }
+
+                RefreshIconButton(
+                    isRefreshing = isRefreshing,
+                    contentDescription = "Refresh Downloads",
+                    onClick = {
+                        isRefreshing = true
+                        appViewModel.refreshDownloads()
+                        isRefreshing = false
+                        toastController.showSuccess("Daftar unduhan diperbarui (${downloads.size} berkas)")
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("refresh_downloads_btn")
+                )
+            }
+
+            DownloadStorageSelectorCard(
+                configState = configState,
+                compactRowWithSheet = true
+            )
+
+            ListSearchAndFilterBar(
+                searchQuery = downloadSearchQuery,
+                onSearchQueryChange = { downloadSearchQuery = it },
+                searchPlaceholder = "🔍 Cari nama berkas atau repositori...",
+                filterOptions = listOf(
+                    "ALL" to "Semua (${downloads.size})",
+                    "apk" to "APK",
+                    "zip" to "ZIP",
+                    "log" to "Log",
+                    "OTHER" to "Lainnya"
+                ),
+                selectedFilterKey = downloadTypeFilter,
+                onSelectFilterKey = { downloadTypeFilter = it },
+                searchTestTag = "downloads_search_input"
+            )
+        }
+    }
+
+    AdaptiveControlPanelHost(
+        tabKey = dev.bagja.alisagit.util.AdaptiveTabKeys.DOWNLOADS,
+        tabTitle = "Artifak & Unduhan",
+        configState = configState,
+        onPersistPillPosition = { x, y ->
+            scopePersist.launch {
+                val latest = appViewModel.repository.dbHelper.configState.value
+                appViewModel.repository.dbHelper.saveConfig(
+                    latest.copy(floatingPillXFraction = x, floatingPillYFraction = y)
+                )
+            }
+        },
         modifier = modifier
             .fillMaxSize()
             .background(if (tokens.isGlass) Color.Transparent else palette.cream)
-            .padding(horizontal = if (tokens.isCompact) 12.dp else 16.dp, vertical = if (tokens.isCompact) 8.dp else 10.dp)
-            .testTag("downloads_screen")
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "ALISAGIT DOWNLOADS ⚡",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.rose,
-                    letterSpacing = 1.5.sp
-                )
-                Text(
-                    text = "Artifak & Unduhan (${downloads.size})",
-                    fontFamily = FontFamily.SansSerif,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    color = palette.dark
-                )
-                ThinHighlightText("Ekstrak (Unzip) atau simpan ZIP utuh langsung ke folder Download/ HP.", color = palette.textMuted)
-            }
-
-            RefreshIconButton(
-                isRefreshing = isRefreshing,
-                contentDescription = "Refresh Downloads",
-                onClick = {
-                    isRefreshing = true
-                    appViewModel.refreshDownloads()
-                    isRefreshing = false
-                    toastController.showSuccess("Daftar unduhan diperbarui (${downloads.size} berkas)")
-                },
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("refresh_downloads_btn")
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        DownloadStorageSelectorCard(
-            configState = configState,
-            modifier = Modifier.padding(bottom = 10.dp)
-        )
-
-        ListSearchAndFilterBar(
-            searchQuery = downloadSearchQuery,
-            onSearchQueryChange = { downloadSearchQuery = it },
-            searchPlaceholder = "🔍 Cari nama berkas atau repositori...",
-            filterOptions = listOf(
-                "ALL" to "Semua (${downloads.size})",
-                "apk" to "APK",
-                "zip" to "ZIP",
-                "log" to "Log",
-                "OTHER" to "Lainnya"
+            .testTag("downloads_screen"),
+        controlContent = downloadsControlBlock
+    ) { isOverlayMode ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
+            contentPadding = PaddingValues(
+                start = if (perf.density == dev.bagja.alisagit.util.LayoutDensityMode.COMPACT) 10.dp else if (tokens.isCompact) 12.dp else 16.dp,
+                end = if (perf.density == dev.bagja.alisagit.util.LayoutDensityMode.COMPACT) 10.dp else if (tokens.isCompact) 12.dp else 16.dp,
+                top = if (isOverlayMode) 8.dp else 10.dp,
+                bottom = 96.dp
             ),
-            selectedFilterKey = downloadTypeFilter,
-            onSelectFilterKey = { downloadTypeFilter = it },
-            searchTestTag = "downloads_search_input"
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        OperationProgressCard(
-            progress = downloadProgress,
-            modifier = Modifier.padding(bottom = 8.dp),
-            testTagName = "downloads_operation_progress_card"
-        )
-
-        val filteredDownloads = remember(downloads, downloadSearchQuery, downloadTypeFilter) {
-            val q = downloadSearchQuery.trim()
-            downloads.filter { item ->
-                val matchesType = when (downloadTypeFilter) {
-                    "ALL" -> true
-                    "OTHER" -> item.fileType !in listOf("apk", "zip", "log")
-                    else -> item.fileType.equals(downloadTypeFilter, ignoreCase = true)
+            verticalArrangement = Arrangement.spacedBy(
+                if (perf.density == dev.bagja.alisagit.util.LayoutDensityMode.COMPACT) 6.dp else tokens.itemSpacing
+            )
+        ) {
+            if (!isOverlayMode) {
+                item(key = "downloads_inline_controls") {
+                    downloadsControlBlock()
                 }
-                val matchesQuery = q.isEmpty() ||
-                    item.fileName.contains(q, ignoreCase = true) ||
-                    item.repoFullName.contains(q, ignoreCase = true) ||
-                    item.fileType.contains(q, ignoreCase = true)
-                matchesType && matchesQuery
             }
-        }
 
-        if (filteredDownloads.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Default.DownloadForOffline,
-                        contentDescription = null,
-                        tint = palette.rose,
-                        modifier = Modifier.size(52.dp)
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = if (downloads.isEmpty()) "Belum ada berkas tersimpan." else "Tidak ada berkas yang cocok dengan filter.",
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.dark
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    ThinHighlightText(
-                        text = if (downloads.isEmpty()) "Unduh artifak build atau simpan log dari tab Workflows / CI/CD Monitor." else "Coba ubah kata kunci atau kategori berkas.",
-                        color = palette.textMuted
+            if (downloadProgress.isActive) {
+                item(key = "downloads_progress_card") {
+                    OperationProgressCard(
+                        progress = downloadProgress,
+                        testTagName = "downloads_operation_progress_card"
                     )
                 }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)
-            ) {
+
+            if (filteredDownloads.isEmpty()) {
+                item(key = "downloads_empty_state") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Default.DownloadForOffline,
+                                contentDescription = null,
+                                tint = palette.rose,
+                                modifier = Modifier.size(52.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = if (downloads.isEmpty()) "Belum ada berkas tersimpan." else "Tidak ada berkas yang cocok dengan filter.",
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.dark
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            ThinHighlightText(
+                                text = if (downloads.isEmpty()) "Unduh artifak build atau simpan log dari tab Workflows / CI/CD Monitor." else "Coba ubah kata kunci atau kategori berkas.",
+                                color = palette.textMuted
+                            )
+                        }
+                    }
+                }
+            } else {
                 items(filteredDownloads, key = { it.id }) { item ->
                     Surface(
                         shape = RoundedCornerShape(tokens.cardCornerRadius),
@@ -641,9 +675,11 @@ fun DownloadsScreen(
                     }
                 }
             }
-        }
 
-        AttributionFooter()
+            item(key = "downloads_footer") {
+                AttributionFooter()
+            }
+        }
     }
 
     if (recordToInspect != null) {

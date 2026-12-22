@@ -44,31 +44,22 @@ fun RepoSyncCheckboxRow(
         ),
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 54.dp)
             .clip(RoundedCornerShape(tokens.smallCornerRadius))
-            .clickable(role = Role.Checkbox) { onCheckedChange(!checked) }
+            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
             .let { m -> if (testTagName != null) m.testTag(testTagName) else m }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Checkbox(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                colors = CheckboxDefaults.colors(
-                    checkedColor = palette.rose,
-                    uncheckedColor = palette.textMuted,
-                    checkmarkColor = palette.cream
-                ),
-                modifier = Modifier.minimumInteractiveComponentSize()
-            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontSize = 12.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.dark,
                     maxLines = 2,
@@ -76,11 +67,19 @@ fun RepoSyncCheckboxRow(
                 )
                 Text(
                     text = subtitle,
-                    fontSize = 10.sp,
+                    fontSize = 10.5.sp,
                     color = palette.textMuted,
                     lineHeight = 14.sp
                 )
             }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = palette.cream,
+                    checkedTrackColor = palette.rose
+                )
+            )
         }
     }
 }

@@ -22,6 +22,7 @@ fun AttributionFooter(
 ) {
     val context = LocalContext.current
     val palette = LocalKruzenPalette.current
+    val appName = LocalAppPerformance.current.appName.ifBlank { "AlisaGit" }
     val attributionUrl = "https://github.com/AiraeXiyu/XIYU-GITHUB-UPLOADER"
 
     Column(
@@ -33,7 +34,7 @@ fun AttributionFooter(
         HorizontalDivider(color = palette.border.copy(alpha = 0.6f), thickness = 0.75.dp)
         Spacer(modifier = Modifier.height(12.dp))
         Text(
-            text = "AlisaGit",
+            text = appName,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             color = palette.dark

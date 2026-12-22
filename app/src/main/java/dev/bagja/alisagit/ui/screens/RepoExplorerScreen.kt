@@ -35,6 +35,7 @@ import dev.bagja.alisagit.data.model.UserProfile
 import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.navigation.Screen
 import dev.bagja.alisagit.ui.theme.*
+import dev.bagja.alisagit.util.AdaptiveTabKeys
 import dev.bagja.alisagit.util.ExplorerCategoryFilter
 import dev.bagja.alisagit.util.ExplorerFileActionUtils
 import dev.bagja.alisagit.util.ExplorerSortMode
@@ -296,16 +297,12 @@ fun RepoExplorerScreen(
             )
         }
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .testTag("repo_explorer_main_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 150.dp),
-            verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)
-        ) {
-            // Header with Download ZIP, Refresh, Mulai Ulang Files, Global Search & Multi-Select
-            item(key = "explorer_header") {
+        val explorerControlBlock: @Composable () -> Unit = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)
+            ) {
+                // Header with Download ZIP, Refresh, Mulai Ulang Files, Global Search & Multi-Select
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -433,18 +430,8 @@ fun RepoExplorerScreen(
                         }
                     }
                 }
-            }
-
-            // Deterministic 0–100% Inline Operation Progress Card
-            item(key = "explorer_operation_progress_item") {
-                OperationProgressCard(
-                    progress = explorerState.operationProgress,
-                    testTagName = "explorer_operation_progress"
-                )
-            }
 
             // Searchable Repo Selector Dropdown + Scan Ulang Repo button
-            item(key = "explorer_repo_selector") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -516,11 +503,9 @@ fun RepoExplorerScreen(
                         )
                     }
                 }
-            }
 
             // Branch Switcher + Quick Workflow / Compare / Vercel Row
             if (selectedRepo != null) {
-                item(key = "explorer_branch_row") {
                     val branchNames = remember(branches, selectedBranch) {
                         if (branches.isNotEmpty()) branches.map { it.name } else listOf(selectedBranch)
                     }
@@ -624,11 +609,9 @@ fun RepoExplorerScreen(
                             )
                         }
                     }
-                }
             }
 
             // Breadcrumbs Bar with Active Folder Original Size, Folder ZIP Download & Manual Refresh
-            item(key = "explorer_breadcrumbs") {
                 val activeDirStats = folderSizes[currentPath]
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -746,44 +729,8 @@ fun RepoExplorerScreen(
                         }
                     }
                 }
-            }
 
-            // Multi-select batch actions bar
-            if (isMultiSelectMode && selectedItemPaths.isNotEmpty()) {
-                item(key = "explorer_multi_select") {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "${selectedItemPaths.size} item terpilih",
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Button(
-                                onClick = { showBatchDeleteConfirm = true },
-                                colors = palette.errorButtonColors(),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text("Hapus Semua", fontSize = 11.sp, maxLines = 1, softWrap = false)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Search, Category Filter Chips, Recursive Subfolder Toggle & Sort Chips
-            item(key = "explorer_search_filter") {
+                // Search, Category Filter Chips, Recursive Subfolder Toggle & Sort Chips
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ListSearchAndFilterBar(
                         searchQuery = fileSearchQuery,
@@ -862,6 +809,82 @@ fun RepoExplorerScreen(
                     }
                 }
             }
+        }
+
+        AdaptiveControlPanelHost(
+            tabKey = AdaptiveTabKeys.REPO_EXPLORER,
+            tabTitle = "Cloud File Manager",
+            configState = configState,
+            onPersistPillPosition = { x, y ->
+                coroutineScope.launch {
+                    val latest = repository.dbHelper.configState.value
+                    repository.dbHelper.saveConfig(
+                        latest.copy(floatingPillXFraction = x, floatingPillYFraction = y)
+                    )
+                }
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            controlContent = explorerControlBlock
+        ) { isOverlayMode ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .testTag("repo_explorer_main_list"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (isOverlayMode) 8.dp else 8.dp, bottom = 150.dp),
+            verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)
+        ) {
+            if (!isOverlayMode) {
+                item(key = "explorer_inline_controls") {
+                    explorerControlBlock()
+                }
+            }
+
+            // Deterministic 0–100% Inline Operation Progress Card
+            item(key = "explorer_operation_progress_item") {
+                OperationProgressCard(
+                    progress = explorerState.operationProgress,
+                    testTagName = "explorer_operation_progress"
+                )
+            }
+
+            // Multi-select batch actions bar
+            if (isMultiSelectMode && selectedItemPaths.isNotEmpty()) {
+                item(key = "explorer_multi_select") {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${selectedItemPaths.size} item terpilih",
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Button(
+                                onClick = { showBatchDeleteConfirm = true },
+                                colors = palette.errorButtonColors(),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text("Hapus Semua", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Search/filter controls moved into explorerControlBlock above
 
             // File & Folder List (flowing natively inside unified LazyColumn)
             if (isLoading && contents.isEmpty()) {
@@ -1224,6 +1247,7 @@ fun RepoExplorerScreen(
             item(key = "explorer_footer") {
                 AttributionFooter()
             }
+        }
         }
     }
 

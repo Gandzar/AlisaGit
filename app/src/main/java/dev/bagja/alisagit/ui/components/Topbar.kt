@@ -63,6 +63,7 @@ fun AlisaGitTopAppBar(
     onOpenWarehouse: (() -> Unit)? = null
 ) {
     val palette = LocalKruzenPalette.current
+    val perf = LocalAppPerformance.current
     val haptic = LocalHapticFeedback.current
 
     Surface(
@@ -127,8 +128,9 @@ fun AlisaGitTopAppBar(
                                 .padding(horizontal = 6.dp, vertical = 4.dp)
                                 .testTag("brand_logo")
                         ) {
+                            AlisaDynamicAppLogo(variant = perf.iconVariant, size = 24.dp)
                             Text(
-                                text = "AlisaGit",
+                                text = perf.appName,
                                 fontFamily = FontFamily.SansSerif,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
@@ -147,31 +149,36 @@ fun AlisaGitTopAppBar(
                             )
                         }
                     } else {
-                        Column(
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { onNavigate(Screen.Home) }
                                 .padding(horizontal = 6.dp, vertical = 4.dp)
                                 .testTag("brand_logo")
                         ) {
-                            Text(
-                                text = "AlisaGit",
-                                fontFamily = FontFamily.SansSerif,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = palette.dark,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "BY KRUZENLAB - GANDZAR DEVELOPER",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.rose,
-                                letterSpacing = 0.35.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            AlisaDynamicAppLogo(variant = perf.iconVariant, size = 28.dp)
+                            Column {
+                                Text(
+                                    text = perf.appName,
+                                    fontFamily = FontFamily.SansSerif,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp,
+                                    color = palette.dark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "BY KRUZENLAB - GANDZAR DEVELOPER",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.rose,
+                                    letterSpacing = 0.35.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -489,7 +496,8 @@ data class MenuActionItem(
     val testTag: String,
     val badgeText: String? = null,
     val shortTitle: String = title,
-    val isGridOnly: Boolean = false
+    val isGridOnly: Boolean = false,
+    val onCustomClick: (() -> Unit)? = null
 )
 
 val FULLSCREEN_MENU_TAB_OPTIONS: List<Pair<String, String>> = listOf(
@@ -529,7 +537,8 @@ fun VerticalActionMenuSheet(
     mainMenuOrderCsv: String = "",
     onReorderMenuItems: ((List<String>) -> Unit)? = null,
     warehouseCount: Int = 0,
-    onOpenWarehouse: (() -> Unit)? = null
+    onOpenWarehouse: (() -> Unit)? = null,
+    onOpenCustomization: (() -> Unit)? = null
 ) {
     val palette = LocalKruzenPalette.current
     val tokens = LocalKruzenUiTokens.current
@@ -728,6 +737,23 @@ fun VerticalActionMenuSheet(
                     isGridOnly = true
                 )
             )
+            if (onOpenCustomization != null) {
+                add(
+                    MenuActionItem(
+                        key = "perf_custom",
+                        title = "Tampilan & Performa",
+                        shortTitle = "Tampilan",
+                        subtitle = "Animasi, FPS 10–120, Poni Samping & Branding",
+                        icon = Icons.Default.Speed,
+                        screen = Screen.SettingsHub,
+                        testTag = "menu_item_perf_custom",
+                        onCustomClick = {
+                            onDismiss()
+                            onOpenCustomization()
+                        }
+                    )
+                )
+            }
         }
     }
     val orderedAllItems = remember(allMenuItems, mainMenuOrderCsv) {
@@ -973,10 +999,10 @@ fun VerticalActionMenuSheet(
                 Surface(
                     onClick = {
                         onDismiss()
-                        if (item.key == "warehouse" && onOpenWarehouse != null) {
-                            onOpenWarehouse()
-                        } else {
-                            onNavigate(item.screen)
+                        when {
+                            item.onCustomClick != null -> item.onCustomClick.invoke()
+                            item.key == "warehouse" && onOpenWarehouse != null -> onOpenWarehouse()
+                            else -> onNavigate(item.screen)
                         }
                     },
                     shape = RoundedCornerShape(tokens.cardCornerRadius),
@@ -1051,10 +1077,10 @@ fun VerticalActionMenuSheet(
                     enableDragDrop = enableMenuDragDrop,
                     onItemClick = { item ->
                         onDismiss()
-                        if (item.key == "warehouse" && onOpenWarehouse != null) {
-                            onOpenWarehouse()
-                        } else {
-                            onNavigate(item.screen)
+                        when {
+                            item.onCustomClick != null -> item.onCustomClick.invoke()
+                            item.key == "warehouse" && onOpenWarehouse != null -> onOpenWarehouse()
+                            else -> onNavigate(item.screen)
                         }
                     },
                     onReorder = { newKeys ->

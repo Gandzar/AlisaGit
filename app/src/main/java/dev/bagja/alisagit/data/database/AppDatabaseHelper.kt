@@ -104,7 +104,27 @@ data class AppConfigEntity(
     val enableCustomDownloadStorage: Boolean = false,
     val downloadStorageMode: String = "SAVED_FOLDER",
     val customDownloadTreeUri: String = "",
-    val customDownloadLocationLabel: String = ""
+    val customDownloadLocationLabel: String = "",
+    val enableGlobalAnimations: Boolean = true,
+    val animationSpeedScale: Float = 1.0f,
+    val targetRefreshFps: Int = 60,
+    val autoPowerSaveEnabled: Boolean = true,
+    val powerSaveBatteryThreshold: Int = 20,
+    val reduceBlurEffects: Boolean = false,
+    val autoHideBarsOnScroll: Boolean = true,
+    val layoutDensityMode: String = "NORMAL",
+    val customAppName: String = "AlisaGit",
+    val appIconVariant: String = "DEFAULT_TEAL",
+    val enableSplashScreen: Boolean = true,
+    val enableAutoPingSession: Boolean = true,
+    val controlPanelGlobalMode: String = "NORMAL",
+    val controlPanelPerTabEnabled: Boolean = false,
+    val controlPanelPerTabJson: String = "{}",
+    val edgeNotchSide: String = "RIGHT",
+    val edgeNotchYFraction: Float = 0.42f,
+    val autoCloseControlPanel: Boolean = true,
+    val floatingPillXFraction: Float = 0.82f,
+    val floatingPillYFraction: Float = 0.68f
 ) {
     val fsVisibleTabKeys: Set<String>
         get() = fsVisibleTabsCsv
@@ -176,7 +196,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
 
     companion object {
         const val DATABASE_NAME = "kruzenlab_backend.db"
-        const val DATABASE_VERSION = 21
+        const val DATABASE_VERSION = 22
         private val gson = Gson()
 
         private const val TABLE_CONFIG = "app_config"
@@ -271,6 +291,26 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         private const val COL_DL_STORAGE_MODE = "download_storage_mode"
         private const val COL_CUSTOM_DL_TREE_URI = "custom_download_tree_uri"
         private const val COL_CUSTOM_DL_LOCATION_LABEL = "custom_download_location_label"
+        private const val COL_ENABLE_GLOBAL_ANIM = "enable_global_animations"
+        private const val COL_ANIM_SPEED_SCALE = "animation_speed_scale"
+        private const val COL_TARGET_REFRESH_FPS = "target_refresh_fps"
+        private const val COL_AUTO_POWER_SAVE = "auto_power_save_enabled"
+        private const val COL_POWER_SAVE_THRESHOLD = "power_save_battery_threshold"
+        private const val COL_REDUCE_BLUR_EFFECTS = "reduce_blur_effects"
+        private const val COL_AUTO_HIDE_BARS = "auto_hide_bars_on_scroll"
+        private const val COL_LAYOUT_DENSITY_MODE = "layout_density_mode"
+        private const val COL_CUSTOM_APP_NAME = "custom_app_name"
+        private const val COL_APP_ICON_VARIANT = "app_icon_variant"
+        private const val COL_ENABLE_SPLASH_SCREEN = "enable_splash_screen"
+        private const val COL_ENABLE_AUTO_PING_SESSION = "enable_auto_ping_session"
+        private const val COL_CTRL_PANEL_GLOBAL_MODE = "control_panel_global_mode"
+        private const val COL_CTRL_PANEL_PER_TAB_ENABLED = "control_panel_per_tab_enabled"
+        private const val COL_CTRL_PANEL_PER_TAB_JSON = "control_panel_per_tab_json"
+        private const val COL_EDGE_NOTCH_SIDE = "edge_notch_side"
+        private const val COL_EDGE_NOTCH_Y_FRACTION = "edge_notch_y_fraction"
+        private const val COL_AUTO_CLOSE_CTRL_PANEL = "auto_close_control_panel"
+        private const val COL_FLOATING_PILL_X = "floating_pill_x_fraction"
+        private const val COL_FLOATING_PILL_Y = "floating_pill_y_fraction"
 
         private const val TABLE_ACCOUNTS = "saved_accounts"
         private const val COL_ACC_LOGIN = "login"
@@ -511,7 +551,27 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                 $COL_ENABLE_CUSTOM_DL_STORAGE INTEGER DEFAULT 0,
                 $COL_DL_STORAGE_MODE TEXT DEFAULT 'SAVED_FOLDER',
                 $COL_CUSTOM_DL_TREE_URI TEXT DEFAULT '',
-                $COL_CUSTOM_DL_LOCATION_LABEL TEXT DEFAULT ''
+                $COL_CUSTOM_DL_LOCATION_LABEL TEXT DEFAULT '',
+                $COL_ENABLE_GLOBAL_ANIM INTEGER DEFAULT 1,
+                $COL_ANIM_SPEED_SCALE REAL DEFAULT 1.0,
+                $COL_TARGET_REFRESH_FPS INTEGER DEFAULT 60,
+                $COL_AUTO_POWER_SAVE INTEGER DEFAULT 1,
+                $COL_POWER_SAVE_THRESHOLD INTEGER DEFAULT 20,
+                $COL_REDUCE_BLUR_EFFECTS INTEGER DEFAULT 0,
+                $COL_AUTO_HIDE_BARS INTEGER DEFAULT 1,
+                $COL_LAYOUT_DENSITY_MODE TEXT DEFAULT 'NORMAL',
+                $COL_CUSTOM_APP_NAME TEXT DEFAULT 'AlisaGit',
+                $COL_APP_ICON_VARIANT TEXT DEFAULT 'DEFAULT_TEAL',
+                $COL_ENABLE_SPLASH_SCREEN INTEGER DEFAULT 1,
+                $COL_ENABLE_AUTO_PING_SESSION INTEGER DEFAULT 1,
+                $COL_CTRL_PANEL_GLOBAL_MODE TEXT DEFAULT 'NORMAL',
+                $COL_CTRL_PANEL_PER_TAB_ENABLED INTEGER DEFAULT 0,
+                $COL_CTRL_PANEL_PER_TAB_JSON TEXT DEFAULT '{}',
+                $COL_EDGE_NOTCH_SIDE TEXT DEFAULT 'RIGHT',
+                $COL_EDGE_NOTCH_Y_FRACTION REAL DEFAULT 0.42,
+                $COL_AUTO_CLOSE_CTRL_PANEL INTEGER DEFAULT 1,
+                $COL_FLOATING_PILL_X REAL DEFAULT 0.82,
+                $COL_FLOATING_PILL_Y REAL DEFAULT 0.68
             )
             """.trimIndent()
         )
@@ -659,6 +719,26 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_DL_STORAGE_MODE, "SAVED_FOLDER")
             put(COL_CUSTOM_DL_TREE_URI, "")
             put(COL_CUSTOM_DL_LOCATION_LABEL, "")
+            put(COL_ENABLE_GLOBAL_ANIM, 1)
+            put(COL_ANIM_SPEED_SCALE, 1.0f)
+            put(COL_TARGET_REFRESH_FPS, 60)
+            put(COL_AUTO_POWER_SAVE, 1)
+            put(COL_POWER_SAVE_THRESHOLD, 20)
+            put(COL_REDUCE_BLUR_EFFECTS, 0)
+            put(COL_AUTO_HIDE_BARS, 1)
+            put(COL_LAYOUT_DENSITY_MODE, "NORMAL")
+            put(COL_CUSTOM_APP_NAME, "AlisaGit")
+            put(COL_APP_ICON_VARIANT, "DEFAULT_TEAL")
+            put(COL_ENABLE_SPLASH_SCREEN, 1)
+            put(COL_ENABLE_AUTO_PING_SESSION, 1)
+            put(COL_CTRL_PANEL_GLOBAL_MODE, "NORMAL")
+            put(COL_CTRL_PANEL_PER_TAB_ENABLED, 0)
+            put(COL_CTRL_PANEL_PER_TAB_JSON, "{}")
+            put(COL_EDGE_NOTCH_SIDE, "RIGHT")
+            put(COL_EDGE_NOTCH_Y_FRACTION, 0.42f)
+            put(COL_AUTO_CLOSE_CTRL_PANEL, 1)
+            put(COL_FLOATING_PILL_X, 0.82f)
+            put(COL_FLOATING_PILL_Y, 0.68f)
         }
         db.insertWithOnConflict(TABLE_CONFIG, null, initialValues, SQLiteDatabase.CONFLICT_IGNORE)
     }
@@ -916,6 +996,28 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             ensureTableColumn(db, TABLE_CONFIG, COL_CUSTOM_DL_TREE_URI, "TEXT DEFAULT ''")
             ensureTableColumn(db, TABLE_CONFIG, COL_CUSTOM_DL_LOCATION_LABEL, "TEXT DEFAULT ''")
         }
+        if (oldVersion < 22) {
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_GLOBAL_ANIM, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ANIM_SPEED_SCALE, "REAL DEFAULT 1.0")
+            ensureTableColumn(db, TABLE_CONFIG, COL_TARGET_REFRESH_FPS, "INTEGER DEFAULT 60")
+            ensureTableColumn(db, TABLE_CONFIG, COL_AUTO_POWER_SAVE, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_POWER_SAVE_THRESHOLD, "INTEGER DEFAULT 20")
+            ensureTableColumn(db, TABLE_CONFIG, COL_REDUCE_BLUR_EFFECTS, "INTEGER DEFAULT 0")
+            ensureTableColumn(db, TABLE_CONFIG, COL_AUTO_HIDE_BARS, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_LAYOUT_DENSITY_MODE, "TEXT DEFAULT 'NORMAL'")
+            ensureTableColumn(db, TABLE_CONFIG, COL_CUSTOM_APP_NAME, "TEXT DEFAULT 'AlisaGit'")
+            ensureTableColumn(db, TABLE_CONFIG, COL_APP_ICON_VARIANT, "TEXT DEFAULT 'DEFAULT_TEAL'")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_SPLASH_SCREEN, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_AUTO_PING_SESSION, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_CTRL_PANEL_GLOBAL_MODE, "TEXT DEFAULT 'NORMAL'")
+            ensureTableColumn(db, TABLE_CONFIG, COL_CTRL_PANEL_PER_TAB_ENABLED, "INTEGER DEFAULT 0")
+            ensureTableColumn(db, TABLE_CONFIG, COL_CTRL_PANEL_PER_TAB_JSON, "TEXT DEFAULT '{}'")
+            ensureTableColumn(db, TABLE_CONFIG, COL_EDGE_NOTCH_SIDE, "TEXT DEFAULT 'RIGHT'")
+            ensureTableColumn(db, TABLE_CONFIG, COL_EDGE_NOTCH_Y_FRACTION, "REAL DEFAULT 0.42")
+            ensureTableColumn(db, TABLE_CONFIG, COL_AUTO_CLOSE_CTRL_PANEL, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_FLOATING_PILL_X, "REAL DEFAULT 0.82")
+            ensureTableColumn(db, TABLE_CONFIG, COL_FLOATING_PILL_Y, "REAL DEFAULT 0.68")
+        }
     }
 
     private fun android.database.Cursor.getIntOrDefault(col: String, default: Int): Int {
@@ -1057,7 +1159,33 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                     enableCustomDownloadStorage = cursor.getIntOrDefault(COL_ENABLE_CUSTOM_DL_STORAGE, 0) == 1,
                     downloadStorageMode = cursor.getStringOrDefault(COL_DL_STORAGE_MODE, "SAVED_FOLDER").ifBlank { "SAVED_FOLDER" },
                     customDownloadTreeUri = cursor.getStringOrDefault(COL_CUSTOM_DL_TREE_URI, ""),
-                    customDownloadLocationLabel = cursor.getStringOrDefault(COL_CUSTOM_DL_LOCATION_LABEL, "")
+                    customDownloadLocationLabel = cursor.getStringOrDefault(COL_CUSTOM_DL_LOCATION_LABEL, ""),
+                    enableGlobalAnimations = cursor.getIntOrDefault(COL_ENABLE_GLOBAL_ANIM, 1) == 1,
+                    animationSpeedScale = dev.bagja.alisagit.util.PerformancePolicyEngine.clampAnimationSpeed(
+                        cursor.getFloatOrDefault(COL_ANIM_SPEED_SCALE, 1.0f)
+                    ),
+                    targetRefreshFps = dev.bagja.alisagit.util.PerformancePolicyEngine.snapToAllowedFps(
+                        cursor.getIntOrDefault(COL_TARGET_REFRESH_FPS, 60)
+                    ),
+                    autoPowerSaveEnabled = cursor.getIntOrDefault(COL_AUTO_POWER_SAVE, 1) == 1,
+                    powerSaveBatteryThreshold = dev.bagja.alisagit.util.PerformancePolicyEngine.clampBatteryThreshold(
+                        cursor.getIntOrDefault(COL_POWER_SAVE_THRESHOLD, 20)
+                    ),
+                    reduceBlurEffects = cursor.getIntOrDefault(COL_REDUCE_BLUR_EFFECTS, 0) == 1,
+                    autoHideBarsOnScroll = cursor.getIntOrDefault(COL_AUTO_HIDE_BARS, 1) == 1,
+                    layoutDensityMode = cursor.getStringOrDefault(COL_LAYOUT_DENSITY_MODE, "NORMAL").ifBlank { "NORMAL" },
+                    customAppName = cursor.getStringOrDefault(COL_CUSTOM_APP_NAME, "AlisaGit").ifBlank { "AlisaGit" },
+                    appIconVariant = cursor.getStringOrDefault(COL_APP_ICON_VARIANT, "DEFAULT_TEAL").ifBlank { "DEFAULT_TEAL" },
+                    enableSplashScreen = cursor.getIntOrDefault(COL_ENABLE_SPLASH_SCREEN, 1) == 1,
+                    enableAutoPingSession = cursor.getIntOrDefault(COL_ENABLE_AUTO_PING_SESSION, 1) == 1,
+                    controlPanelGlobalMode = cursor.getStringOrDefault(COL_CTRL_PANEL_GLOBAL_MODE, "NORMAL").ifBlank { "NORMAL" },
+                    controlPanelPerTabEnabled = cursor.getIntOrDefault(COL_CTRL_PANEL_PER_TAB_ENABLED, 0) == 1,
+                    controlPanelPerTabJson = cursor.getStringOrDefault(COL_CTRL_PANEL_PER_TAB_JSON, "{}").ifBlank { "{}" },
+                    edgeNotchSide = cursor.getStringOrDefault(COL_EDGE_NOTCH_SIDE, "RIGHT").ifBlank { "RIGHT" },
+                    edgeNotchYFraction = cursor.getFloatOrDefault(COL_EDGE_NOTCH_Y_FRACTION, 0.42f).coerceIn(0.14f, 0.84f),
+                    autoCloseControlPanel = cursor.getIntOrDefault(COL_AUTO_CLOSE_CTRL_PANEL, 1) == 1,
+                    floatingPillXFraction = cursor.getFloatOrDefault(COL_FLOATING_PILL_X, 0.82f).coerceIn(0.06f, 0.94f),
+                    floatingPillYFraction = cursor.getFloatOrDefault(COL_FLOATING_PILL_Y, 0.68f).coerceIn(0.12f, 0.86f)
                 )
                 _configState.value = entity
             }
@@ -1168,6 +1296,26 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_DL_STORAGE_MODE, normalized.downloadStorageMode.ifBlank { "SAVED_FOLDER" })
             put(COL_CUSTOM_DL_TREE_URI, normalized.customDownloadTreeUri)
             put(COL_CUSTOM_DL_LOCATION_LABEL, normalized.customDownloadLocationLabel)
+            put(COL_ENABLE_GLOBAL_ANIM, if (normalized.enableGlobalAnimations) 1 else 0)
+            put(COL_ANIM_SPEED_SCALE, dev.bagja.alisagit.util.PerformancePolicyEngine.clampAnimationSpeed(normalized.animationSpeedScale))
+            put(COL_TARGET_REFRESH_FPS, dev.bagja.alisagit.util.PerformancePolicyEngine.snapToAllowedFps(normalized.targetRefreshFps))
+            put(COL_AUTO_POWER_SAVE, if (normalized.autoPowerSaveEnabled) 1 else 0)
+            put(COL_POWER_SAVE_THRESHOLD, dev.bagja.alisagit.util.PerformancePolicyEngine.clampBatteryThreshold(normalized.powerSaveBatteryThreshold))
+            put(COL_REDUCE_BLUR_EFFECTS, if (normalized.reduceBlurEffects) 1 else 0)
+            put(COL_AUTO_HIDE_BARS, if (normalized.autoHideBarsOnScroll) 1 else 0)
+            put(COL_LAYOUT_DENSITY_MODE, normalized.layoutDensityMode.ifBlank { "NORMAL" })
+            put(COL_CUSTOM_APP_NAME, normalized.customAppName.trim().ifBlank { "AlisaGit" }.take(24))
+            put(COL_APP_ICON_VARIANT, normalized.appIconVariant.ifBlank { "DEFAULT_TEAL" })
+            put(COL_ENABLE_SPLASH_SCREEN, if (normalized.enableSplashScreen) 1 else 0)
+            put(COL_ENABLE_AUTO_PING_SESSION, if (normalized.enableAutoPingSession) 1 else 0)
+            put(COL_CTRL_PANEL_GLOBAL_MODE, normalized.controlPanelGlobalMode.ifBlank { "NORMAL" })
+            put(COL_CTRL_PANEL_PER_TAB_ENABLED, if (normalized.controlPanelPerTabEnabled) 1 else 0)
+            put(COL_CTRL_PANEL_PER_TAB_JSON, normalized.controlPanelPerTabJson.ifBlank { "{}" })
+            put(COL_EDGE_NOTCH_SIDE, normalized.edgeNotchSide.ifBlank { "RIGHT" })
+            put(COL_EDGE_NOTCH_Y_FRACTION, normalized.edgeNotchYFraction.coerceIn(0.14f, 0.84f))
+            put(COL_AUTO_CLOSE_CTRL_PANEL, if (normalized.autoCloseControlPanel) 1 else 0)
+            put(COL_FLOATING_PILL_X, normalized.floatingPillXFraction.coerceIn(0.06f, 0.94f))
+            put(COL_FLOATING_PILL_Y, normalized.floatingPillYFraction.coerceIn(0.12f, 0.86f))
         }
         val rows = db.update(TABLE_CONFIG, values, "$COL_ID = 1", null)
         if (rows == 0) {

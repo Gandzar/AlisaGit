@@ -24,7 +24,9 @@ import dev.bagja.alisagit.data.model.*
 import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.navigation.Screen
 import dev.bagja.alisagit.ui.theme.*
+import dev.bagja.alisagit.util.AdaptiveTabKeys
 import dev.bagja.alisagit.viewmodel.AppStateViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun CiCdMonitorScreen(
@@ -38,6 +40,7 @@ fun CiCdMonitorScreen(
     val palette = LocalKruzenPalette.current
     val tokens = LocalKruzenUiTokens.current
     val toastController = LocalToastController.current
+    val scopePersist = rememberCoroutineScope()
     val state by appViewModel.cicdState.collectAsState()
     val configState by appViewModel.repository.dbHelper.configState.collectAsState()
     val isRefreshingRepos by appViewModel.isRefreshingRepos.collectAsState()
@@ -93,21 +96,12 @@ fun CiCdMonitorScreen(
         }
     }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(if (tokens.isGlass) Color.Transparent else palette.cream)
-            .testTag("cicd_monitor_screen"),
-        contentPadding = PaddingValues(
-            start = if (tokens.isCompact) 12.dp else 16.dp,
-            end = if (tokens.isCompact) 12.dp else 16.dp,
-            top = if (tokens.isCompact) 8.dp else 10.dp,
-            bottom = 48.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)
-    ) {
-        // Header
-        item(key = "cicd_header") {
+    val cicdControlBlock: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -184,6 +178,213 @@ fun CiCdMonitorScreen(
                     )
                 }
             }
+
+            // Repo Selector + Actions
+            SearchableDropdownField(
+                title = "Pilih Repositori CI/CD",
+                items = state.repos,
+                selectedItem = selectedRepo,
+                selectedDisplayText = selectedRepo?.fullName ?: "Pilih Repositori...",
+                itemLabel = { it.fullName },
+                itemSubtitle = { it.description ?: "Branch: ${it.defaultBranch}" },
+                itemBadge = { if (it.isPrivate) "Private" else "Public" },
+                leadingIcon = Icons.Default.Folder,
+                searchPlaceholder = "🔍 Cari repositori CI/CD...",
+                onSelect = { repo ->
+                    selectedWorkflowFilter = "ALL"
+                    runSearchQuery = ""
+                    appViewModel.selectCiCdRepo(repo)
+                },
+                onRefresh = {
+                    appViewModel.refreshCiCdAll { summary, err ->
+                        if (err == null) {
+                            toastController.showSuccess(
+                                summary?.buildToastMessage("Daftar repositori CI/CD diperbarui")
+                                    ?: "Daftar repositori diperbarui"
+                            )
+                        } else {
+                            toastController.showError(err)
+                        }
+                    }
+                },
+                isRefreshing = isRefreshingRepos,
+                enableRepoSyncQuickCustomize = true,
+                configState = configState,
+                onUpdateConfig = appViewModel::updateRepoSyncPreferences,
+                onOpenAutoRefresh = { appViewModel.refreshRepoPickerIfAllowed(force = false) },
+                modifier = Modifier.fillMaxWidth(),
+                testTagName = "cicd_repo_searchable_dropdown"
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = { showRunWorkflowDialog = true },
+                    enabled = selectedRepo != null,
+                    colors = palette.primaryButtonColors(),
+                    shape = RoundedCornerShape(tokens.smallCornerRadius),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .height(42.dp)
+                        .testTag("cicd_run_workflow_btn")
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Run Workflow", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                }
+
+                if (state.isAutoPolling) {
+                    ThinHighlightBadge(
+                        text = "Polling 5s",
+                        badgeColor = Color(0xFFF59E0B),
+                        modifier = Modifier.testTag("cicd_polling_badge")
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = { showGenerateWorkflowDialog = true },
+                    enabled = selectedRepo != null,
+                    border = palette.outlinedActionBorder(palette.border, enabled = selectedRepo != null),
+                    colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
+                    shape = RoundedCornerShape(tokens.smallCornerRadius),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .height(42.dp)
+                        .testTag("generate_workflow_btn")
+                ) {
+                    Icon(
+                        Icons.Default.AutoFixHigh,
+                        contentDescription = null,
+                        tint = if (selectedRepo != null) palette.readableInk(palette.rose) else LocalContentColor.current,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Gen YAML", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        if (selectedRepo != null) {
+                            onNavigateToSecrets(selectedRepo)
+                        }
+                    },
+                    enabled = selectedRepo != null,
+                    border = palette.outlinedActionBorder(palette.border, enabled = selectedRepo != null),
+                    colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
+                    shape = RoundedCornerShape(tokens.smallCornerRadius),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .height(42.dp)
+                        .testTag("cicd_secrets_shortcut_btn")
+                ) {
+                    Icon(
+                        Icons.Default.Key,
+                        contentDescription = null,
+                        tint = if (selectedRepo != null) palette.readableInk(palette.rose) else LocalContentColor.current,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Secrets", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                }
+            }
+
+            if (selectedRepo != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CopyAndOpenUrlButtons(
+                        url = GitHubLinkBuilder.actionsHubUrl(selectedRepo.fullName),
+                        label = "URL GitHub Actions",
+                        copyText = "Salin Link Actions",
+                        openText = "Buka Actions",
+                        copyTestTag = "cicd_copy_actions_url_btn",
+                        openTestTag = "cicd_open_actions_url_btn"
+                    )
+                    CopyAndOpenUrlButtons(
+                        url = GitHubLinkBuilder.repoUrl(selectedRepo.fullName, selectedRepo.htmlUrl),
+                        label = "URL Repo",
+                        copyText = "Salin Link Repo",
+                        openText = "Buka Repo",
+                        copyTestTag = "cicd_copy_repo_url_btn",
+                        openTestTag = "cicd_open_repo_url_btn"
+                    )
+                }
+            }
+
+            // Workflow Filter & Search Bar
+            SearchableDropdownField(
+                title = "Filter Workflow",
+                items = workflowNames,
+                selectedItem = selectedWorkflowFilter,
+                selectedDisplayText = if (selectedWorkflowFilter == "ALL") "Semua Workflow (${state.runs.size} runs)" else "Workflow: $selectedWorkflowFilter",
+                itemLabel = { wf -> if (wf == "ALL") "Semua Workflow (${state.runs.size})" else wf },
+                leadingIcon = Icons.Default.AccountTree,
+                searchPlaceholder = "🔍 Cari nama workflow...",
+                onSelect = { selectedWorkflowFilter = it },
+                modifier = Modifier.fillMaxWidth(),
+                testTagName = "cicd_workflow_searchable_dropdown"
+            )
+
+            ListSearchAndFilterBar(
+                searchQuery = runSearchQuery,
+                onSearchQueryChange = { runSearchQuery = it },
+                searchPlaceholder = "🔍 Cari workflow, branch, atau #run ID...",
+                filterOptions = listOf(
+                    "ALL" to "Semua (${state.runs.size})",
+                    "SUCCESS" to "Sukses ($successCount)",
+                    "FAILURE" to "Gagal ($failCount)",
+                    "ACTIVE" to "Berjalan ($activeCount)"
+                ),
+                selectedFilterKey = runStatusFilter,
+                onSelectFilterKey = { runStatusFilter = it },
+                searchTestTag = "cicd_runs_search_input"
+            )
+        }
+    }
+
+    AdaptiveControlPanelHost(
+        tabKey = AdaptiveTabKeys.CICD_MONITOR,
+        tabTitle = "Actions & Artifact Monitor",
+        configState = configState,
+        onPersistPillPosition = { x, y ->
+            scopePersist.launch {
+                val latest = appViewModel.repository.dbHelper.configState.value
+                appViewModel.repository.dbHelper.saveConfig(
+                    latest.copy(floatingPillXFraction = x, floatingPillYFraction = y)
+                )
+            }
+        },
+        modifier = modifier
+            .fillMaxSize()
+            .background(if (tokens.isGlass) Color.Transparent else palette.cream)
+            .testTag("cicd_monitor_screen"),
+        controlContent = cicdControlBlock
+    ) { isOverlayMode ->
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentPadding = PaddingValues(
+            start = if (tokens.isCompact) 12.dp else 16.dp,
+            end = if (tokens.isCompact) 12.dp else 16.dp,
+            top = if (isOverlayMode) 8.dp else if (tokens.isCompact) 8.dp else 10.dp,
+            bottom = 96.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)
+    ) {
+        if (!isOverlayMode) {
+            item(key = "cicd_inline_controls") {
+                cicdControlBlock()
+            }
         }
 
         if (state.operationProgress.isActive) {
@@ -195,183 +396,7 @@ fun CiCdMonitorScreen(
             }
         }
 
-        // Repo Selector + Gen Workflow + Secrets Shortcut
-        item(key = "cicd_repo_actions") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SearchableDropdownField(
-                    title = "Pilih Repositori CI/CD",
-                    items = state.repos,
-                    selectedItem = selectedRepo,
-                    selectedDisplayText = selectedRepo?.fullName ?: "Pilih Repositori...",
-                    itemLabel = { it.fullName },
-                    itemSubtitle = { it.description ?: "Branch: ${it.defaultBranch}" },
-                    itemBadge = { if (it.isPrivate) "Private" else "Public" },
-                    leadingIcon = Icons.Default.Folder,
-                    searchPlaceholder = "🔍 Cari repositori CI/CD...",
-                    onSelect = { repo ->
-                        selectedWorkflowFilter = "ALL"
-                        runSearchQuery = ""
-                        appViewModel.selectCiCdRepo(repo)
-                    },
-                    onRefresh = {
-                        appViewModel.refreshCiCdAll { summary, err ->
-                            if (err == null) {
-                                toastController.showSuccess(
-                                    summary?.buildToastMessage("Daftar repositori CI/CD diperbarui")
-                                        ?: "Daftar repositori diperbarui"
-                                )
-                            } else {
-                                toastController.showError(err)
-                            }
-                        }
-                    },
-                    isRefreshing = isRefreshingRepos,
-                    enableRepoSyncQuickCustomize = true,
-                    configState = configState,
-                    onUpdateConfig = appViewModel::updateRepoSyncPreferences,
-                    onOpenAutoRefresh = { appViewModel.refreshRepoPickerIfAllowed(force = false) },
-                    modifier = Modifier.fillMaxWidth(),
-                    testTagName = "cicd_repo_searchable_dropdown"
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Button(
-                        onClick = { showRunWorkflowDialog = true },
-                        enabled = selectedRepo != null,
-                        colors = palette.primaryButtonColors(),
-                        shape = RoundedCornerShape(tokens.smallCornerRadius),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .height(42.dp)
-                            .testTag("cicd_run_workflow_btn")
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Run Workflow", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                    }
-
-                    if (state.isAutoPolling) {
-                        ThinHighlightBadge(
-                            text = "Polling 5s",
-                            badgeColor = Color(0xFFF59E0B),
-                            modifier = Modifier.testTag("cicd_polling_badge")
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = { showGenerateWorkflowDialog = true },
-                        enabled = selectedRepo != null,
-                        border = palette.outlinedActionBorder(palette.border, enabled = selectedRepo != null),
-                        colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
-                        shape = RoundedCornerShape(tokens.smallCornerRadius),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .height(42.dp)
-                            .testTag("generate_workflow_btn")
-                    ) {
-                        Icon(
-                            Icons.Default.AutoFixHigh,
-                            contentDescription = null,
-                            tint = if (selectedRepo != null) palette.readableInk(palette.rose) else LocalContentColor.current,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Gen YAML", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            if (selectedRepo != null) {
-                                onNavigateToSecrets(selectedRepo)
-                            }
-                        },
-                        enabled = selectedRepo != null,
-                        border = palette.outlinedActionBorder(palette.border, enabled = selectedRepo != null),
-                        colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
-                        shape = RoundedCornerShape(tokens.smallCornerRadius),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .height(42.dp)
-                            .testTag("cicd_secrets_shortcut_btn")
-                    ) {
-                        Icon(
-                            Icons.Default.Key,
-                            contentDescription = null,
-                            tint = if (selectedRepo != null) palette.readableInk(palette.rose) else LocalContentColor.current,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Secrets", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                    }
-                }
-
-                if (selectedRepo != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CopyAndOpenUrlButtons(
-                            url = GitHubLinkBuilder.actionsHubUrl(selectedRepo.fullName),
-                            label = "URL GitHub Actions",
-                            copyText = "Salin Link Actions",
-                            openText = "Buka Actions",
-                            copyTestTag = "cicd_copy_actions_url_btn",
-                            openTestTag = "cicd_open_actions_url_btn"
-                        )
-                        CopyAndOpenUrlButtons(
-                            url = GitHubLinkBuilder.repoUrl(selectedRepo.fullName, selectedRepo.htmlUrl),
-                            label = "URL Repo",
-                            copyText = "Salin Link Repo",
-                            openText = "Buka Repo",
-                            copyTestTag = "cicd_copy_repo_url_btn",
-                            openTestTag = "cicd_open_repo_url_btn"
-                        )
-                    }
-                }
-            }
-        }
-
-        // Workflow Filter & Search Bar
-        item(key = "cicd_filters") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SearchableDropdownField(
-                    title = "Filter Workflow",
-                    items = workflowNames,
-                    selectedItem = selectedWorkflowFilter,
-                    selectedDisplayText = if (selectedWorkflowFilter == "ALL") "Semua Workflow (${state.runs.size} runs)" else "Workflow: $selectedWorkflowFilter",
-                    itemLabel = { wf -> if (wf == "ALL") "Semua Workflow (${state.runs.size})" else wf },
-                    leadingIcon = Icons.Default.AccountTree,
-                    searchPlaceholder = "🔍 Cari nama workflow...",
-                    onSelect = { selectedWorkflowFilter = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    testTagName = "cicd_workflow_searchable_dropdown"
-                )
-
-                ListSearchAndFilterBar(
-                    searchQuery = runSearchQuery,
-                    onSearchQueryChange = { runSearchQuery = it },
-                    searchPlaceholder = "🔍 Cari workflow, branch, atau #run ID...",
-                    filterOptions = listOf(
-                        "ALL" to "Semua (${state.runs.size})",
-                        "SUCCESS" to "Sukses ($successCount)",
-                        "FAILURE" to "Gagal ($failCount)",
-                        "ACTIVE" to "Berjalan ($activeCount)"
-                    ),
-                    selectedFilterKey = runStatusFilter,
-                    onSelectFilterKey = { runStatusFilter = it },
-                    searchTestTag = "cicd_runs_search_input"
-                )
-            }
-        }
+        // Repo actions and workflow filter controls moved into cicdControlBlock above
 
         if (state.isLoadingRuns && state.runs.isEmpty()) {
             item(key = "cicd_loading") {
@@ -440,6 +465,7 @@ fun CiCdMonitorScreen(
         item(key = "cicd_footer") {
             AttributionFooter()
         }
+    }
     }
 
     // Run Detail Modal (Jobs + Steps + Gradle Error Logs + Dual-Mode Artifacts)

@@ -9,10 +9,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -20,9 +24,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -56,6 +63,18 @@ import dev.bagja.alisagit.ui.components.LocalToastConfig
 import dev.bagja.alisagit.ui.components.LocalToastController
 import dev.bagja.alisagit.data.database.WarehouseCategory
 import dev.bagja.alisagit.data.database.WarehouseItem
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import dev.bagja.alisagit.ui.components.AlisaDynamicSplashScreen
+import dev.bagja.alisagit.ui.components.LocalAppPerformance
+import dev.bagja.alisagit.ui.components.LocalOverlayOpenReporter
+import dev.bagja.alisagit.ui.components.PerformanceCustomizationSheet
+import dev.bagja.alisagit.ui.components.rememberAutoHideBarState
+import dev.bagja.alisagit.util.PerformancePolicyEngine
+import dev.bagja.alisagit.util.readBatteryStatus
 import dev.bagja.alisagit.ui.components.SmartCacheWarningDialog
 import dev.bagja.alisagit.ui.components.ToastActionButton
 import dev.bagja.alisagit.ui.components.ToastActionType
@@ -231,6 +250,35 @@ class MainActivity : ComponentActivity() {
                     uploaderState.entries.count { it.isSelected } + quickUploadState.entries.count { it.isSelected }
                 }
 
+                var batteryStatus by remember { mutableStateOf(readBatteryStatus(context)) }
+                var showCustomizationSheet by remember { mutableStateOf(false) }
+                var isAdaptiveOverlayOpen by remember { mutableStateOf(false) }
+                var showSplashOverlay by rememberSaveable { mutableStateOf(appConfig.enableSplashScreen) }
+
+                val effectivePerf = remember(appConfig, batteryStatus) {
+                    PerformancePolicyEngine.computeEffectivePerformance(
+                        animationsEnabled = appConfig.enableGlobalAnimations,
+                        savedAnimationSpeed = appConfig.animationSpeedScale,
+                        targetFps = appConfig.targetRefreshFps,
+                        autoPowerSaveEnabled = appConfig.autoPowerSaveEnabled,
+                        powerSaveThresholdPercent = appConfig.powerSaveBatteryThreshold,
+                        reduceBlurSaved = appConfig.reduceBlurEffects,
+                        autoHideBarsEnabled = appConfig.autoHideBarsOnScroll,
+                        layoutDensityMode = appConfig.layoutDensityMode,
+                        customAppName = appConfig.customAppName,
+                        appIconVariant = appConfig.appIconVariant,
+                        enableSplashScreen = appConfig.enableSplashScreen,
+                        batteryPercent = batteryStatus.first,
+                        systemPowerSaveActive = batteryStatus.second
+                    )
+                }
+
+                val autoHideState = rememberAutoHideBarState(
+                    enabled = effectivePerf.autoHideBarsEnabled && !isFullScreenSettingsSubPage && !isFullScreen,
+                    paused = showMenuSheet || showWarehouseSheet || showCustomizationSheet || isAdaptiveOverlayOpen || showExitConfirmDialog || showCacheWarningDialog,
+                    resetKey = currentScreen.route
+                )
+
                 // Clean CI/CD artifact cache when leaving CI/CD Monitor & run cooldown-guarded tab auto-refresh
                 LaunchedEffect(currentScreen) {
                     if (currentScreen != Screen.CiCdMonitor) {
@@ -305,7 +353,10 @@ class MainActivity : ComponentActivity() {
                 DisposableEffect(lifecycleOwner, toastController) {
                     val observer = LifecycleEventObserver { _, event ->
                         when (event) {
-                            Lifecycle.Event.ON_START -> toastController.isAppInBackground = false
+                            Lifecycle.Event.ON_START -> {
+                                toastController.isAppInBackground = false
+                                batteryStatus = readBatteryStatus(context)
+                            }
                             Lifecycle.Event.ON_STOP -> toastController.isAppInBackground = true
                             else -> {}
                         }
@@ -349,7 +400,9 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalToastController provides toastController,
                     LocalToastConfig provides appConfig,
-                    LocalToastActionHandler provides toastActionHandler
+                    LocalToastActionHandler provides toastActionHandler,
+                    LocalAppPerformance provides effectivePerf,
+                    LocalOverlayOpenReporter provides { open -> isAdaptiveOverlayOpen = open }
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         KruzenGlassBackdrop()
@@ -382,82 +435,80 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
-                            Scaffold(
-                                modifier = Modifier.weight(1f).fillMaxSize(),
-                                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                                containerColor = if (tokens.isGlass) Color.Transparent else palette.cream,
-                                snackbarHost = { SnackbarHost(snackbarHostState) },
-                                topBar = {
-                                    AnimatedVisibility(
-                                        visible = !isFullScreenSettingsSubPage && !isFullScreen,
-                                        enter = expandVertically() + fadeIn(),
-                                        exit = shrinkVertically() + fadeOut()
-                                    ) {
-                                        AlisaGitTopAppBar(
+                            val showChromeTop = !isFullScreenSettingsSubPage && !isFullScreen
+                            val showChromeBottom = !isFullScreenSettingsSubPage && !useLeftRail && !isFullScreen
+                            val density = LocalDensity.current
+                            val barAnimMs = effectivePerf.scaledDurationMs(220)
+                            val barHideFraction by animateFloatAsState(
+                                targetValue = if (autoHideState.barsVisible) 0f else 1f,
+                                animationSpec = tween(durationMillis = barAnimMs),
+                                label = "autoHideBarsFraction"
+                            )
+                            var topBarHeightPx by remember { mutableIntStateOf(0) }
+                            var bottomBarHeightPx by remember { mutableIntStateOf(0) }
+
+                            val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                            val navBarBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                            val fallbackTopBarDp = (if (isLandscape) 48.dp else 56.dp) + statusBarTopDp
+                            val fallbackBottomBarDp = 80.dp + navBarBottomDp
+
+                            val measuredTopBarDp = with(density) {
+                                if (topBarHeightPx > 0) topBarHeightPx.toDp() else fallbackTopBarDp
+                            }
+                            val measuredBottomBarDp = with(density) {
+                                if (bottomBarHeightPx > 0) bottomBarHeightPx.toDp() else fallbackBottomBarDp
+                            }
+
+                            // Expand viewport to fill the entire screen smoothly when bars hide (no blank Scaffold gaps!)
+                            val contentTopPadding = if (showChromeTop) {
+                                lerp(measuredTopBarDp, statusBarTopDp, barHideFraction)
+                            } else 0.dp
+                            val contentBottomPadding = if (showChromeBottom) {
+                                lerp(measuredBottomBarDp, navBarBottomDp, barHideFraction)
+                            } else 0.dp
+                            val innerPadding = PaddingValues(
+                                top = contentTopPadding,
+                                bottom = contentBottomPadding
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
+                                    .clipToBounds()
+                                    .nestedScroll(autoHideState.nestedScrollConnection)
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    if (useLandscapeSplit) {
+                                        LandscapeSplitWorkspaceHost(
+                                            appViewModel = appViewModel,
                                             currentUser = currentUser,
-                                            isDemoMode = isDemoMode,
-                                            rateLimit = rateLimit,
-                                            onOpenMenu = { showMenuSheet = true },
-                                            onNavigate = { screen ->
-                                                currentScreen = screen
-                                            },
-                                            isCompactLandscape = isLandscape,
-                                            enableLongPressFullscreen = appConfig.enableHamburgerLongPressFullscreen,
-                                            onToggleFullScreen = { setFullScreenMode(!isFullScreen) },
-                                            warehouseCount = warehouseItems.size,
-                                            onOpenWarehouse = { showWarehouseSheet = true }
-                                        )
-                                    }
-                                },
-                                bottomBar = {
-                                    AnimatedVisibility(
-                                        visible = !isFullScreenSettingsSubPage && !useLeftRail && !isFullScreen,
-                                        enter = expandVertically() + fadeIn(),
-                                        exit = shrinkVertically() + fadeOut()
-                                    ) {
-                                        AlisaGitBottomNavBar(
-                                            currentScreen = currentScreen.route,
-                                            isMenuOpen = showMenuSheet,
-                                            stagedCount = stagedCount,
-                                            onNavigate = { screen ->
-                                                showMenuSheet = false
-                                                currentScreen = screen
-                                            },
-                                            onOpenMenu = { showMenuSheet = true }
-                                        )
-                                    }
-                                }
-                            ) { innerPadding ->
-                                if (useLandscapeSplit) {
-                                    LandscapeSplitWorkspaceHost(
-                                        appViewModel = appViewModel,
-                                        currentUser = currentUser,
-                                        activeProfile = activeProfile,
-                                        persistedTabsCache = appConfig.recentTabsCache,
-                                        isFullScreen = isFullScreen,
-                                        onUnsavedTabsChanged = { unsavedWorkspaceTabs = it },
-                                        onPersistTabsCache = { tabs ->
-                                            lifecycleScope.launch {
-                                                val latest = repository.dbHelper.configState.value
-                                                if (latest.recentTabsCache != tabs) {
-                                                    repository.dbHelper.saveConfig(latest.copy(recentTabsCache = tabs))
+                                            activeProfile = activeProfile,
+                                            persistedTabsCache = appConfig.recentTabsCache,
+                                            isFullScreen = isFullScreen,
+                                            onUnsavedTabsChanged = { unsavedWorkspaceTabs = it },
+                                            onPersistTabsCache = { tabs ->
+                                                lifecycleScope.launch {
+                                                    val latest = repository.dbHelper.configState.value
+                                                    if (latest.recentTabsCache != tabs) {
+                                                        repository.dbHelper.saveConfig(latest.copy(recentTabsCache = tabs))
+                                                    }
                                                 }
-                                            }
-                                        },
-                                        onSplitRatioCommit = { ratio ->
-                                            lifecycleScope.launch {
-                                                val latest = repository.dbHelper.configState.value
-                                                repository.dbHelper.saveConfig(
-                                                    latest.copy(
-                                                        landscapeProfile = latest.landscapeProfile.copy(splitRatio = ratio).sanitized()
+                                            },
+                                            onSplitRatioCommit = { ratio ->
+                                                lifecycleScope.launch {
+                                                    val latest = repository.dbHelper.configState.value
+                                                    repository.dbHelper.saveConfig(
+                                                        latest.copy(
+                                                            landscapeProfile = latest.landscapeProfile.copy(splitRatio = ratio).sanitized()
+                                                        )
                                                     )
-                                                )
-                                            }
-                                        },
-                                        onNavigateExternal = { target -> currentScreen = target },
-                                        modifier = Modifier.padding(innerPadding)
-                                    )
-                                } else {
+                                                }
+                                            },
+                                            onNavigateExternal = { target -> currentScreen = target },
+                                            modifier = Modifier.padding(innerPadding)
+                                        )
+                                    } else {
                                 // Zero-reset navigation: saveable state + persistent AppStateViewModel
                                 saveableStateHolder.SaveableStateProvider(key = currentScreen.route) {
                                     when (currentScreen) {
@@ -530,6 +581,7 @@ class MainActivity : ComponentActivity() {
                                             toastController.showInfo("Sesi GitHub diputuskan.")
                                             currentScreen = Screen.Login
                                         },
+                                        appViewModel = appViewModel,
                                         modifier = Modifier.padding(innerPadding)
                                     )
                                     Screen.SettingsCredentials -> SettingsCredentialsScreen(
@@ -628,7 +680,57 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                            }
+                                }
+                                }
+
+                                SnackbarHost(
+                                    hostState = snackbarHostState,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = contentBottomPadding + 8.dp)
+                                )
+
+                                if (showChromeTop) {
+                                    AlisaGitTopAppBar(
+                                        currentUser = currentUser,
+                                        isDemoMode = isDemoMode,
+                                        rateLimit = rateLimit,
+                                        onOpenMenu = { showMenuSheet = true },
+                                        onNavigate = { screen ->
+                                            currentScreen = screen
+                                        },
+                                        isCompactLandscape = isLandscape,
+                                        enableLongPressFullscreen = appConfig.enableHamburgerLongPressFullscreen,
+                                        onToggleFullScreen = { setFullScreenMode(!isFullScreen) },
+                                        warehouseCount = warehouseItems.size,
+                                        onOpenWarehouse = { showWarehouseSheet = true },
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .onSizeChanged { topBarHeightPx = it.height }
+                                            .graphicsLayer {
+                                                translationY = -barHideFraction * topBarHeightPx.toFloat()
+                                            }
+                                    )
+                                }
+
+                                if (showChromeBottom) {
+                                    AlisaGitBottomNavBar(
+                                        currentScreen = currentScreen.route,
+                                        isMenuOpen = showMenuSheet,
+                                        stagedCount = stagedCount,
+                                        onNavigate = { screen ->
+                                            showMenuSheet = false
+                                            currentScreen = screen
+                                        },
+                                        onOpenMenu = { showMenuSheet = true },
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .onSizeChanged { bottomBarHeightPx = it.height }
+                                            .graphicsLayer {
+                                                translationY = barHideFraction * bottomBarHeightPx.toFloat()
+                                            }
+                                    )
+                                }
                             }
                         }
 
@@ -695,7 +797,33 @@ class MainActivity : ComponentActivity() {
                                 onOpenWarehouse = {
                                     showMenuSheet = false
                                     showWarehouseSheet = true
+                                },
+                                onOpenCustomization = {
+                                    showMenuSheet = false
+                                    showCustomizationSheet = true
                                 }
+                            )
+                        }
+
+                        if (showCustomizationSheet) {
+                            PerformanceCustomizationSheet(
+                                configState = appConfig,
+                                onUpdateConfig = { transform ->
+                                    lifecycleScope.launch {
+                                        val latest = repository.dbHelper.configState.value
+                                        repository.dbHelper.saveConfig(transform(latest))
+                                    }
+                                },
+                                onDismiss = { showCustomizationSheet = false }
+                            )
+                        }
+
+                        if (showSplashOverlay && appConfig.enableSplashScreen) {
+                            AlisaDynamicSplashScreen(
+                                appName = effectivePerf.appName,
+                                variant = effectivePerf.iconVariant,
+                                effectiveAnimScale = effectivePerf.effectiveAnimationScale,
+                                onFinished = { showSplashOverlay = false }
                             )
                         }
 
@@ -825,11 +953,25 @@ class MainActivity : ComponentActivity() {
                             setFullScreenMode(false)
                         }
 
+                        val dynamicToastTop = if (isFullScreen || isFullScreenSettingsSubPage) {
+                            10.dp
+                        } else if (autoHideState.barsVisible) {
+                            64.dp
+                        } else {
+                            14.dp
+                        }
+                        val dynamicToastBottom = if (isFullScreen || isFullScreenSettingsSubPage || useLeftRail) {
+                            16.dp
+                        } else if (autoHideState.barsVisible) {
+                            82.dp
+                        } else {
+                            20.dp
+                        }
                         ToastHost(
                             controller = toastController,
                             configState = appConfig,
-                            topPadding = if (isFullScreen || isFullScreenSettingsSubPage) 10.dp else 64.dp,
-                            bottomBarClearance = if (isFullScreen || isFullScreenSettingsSubPage || useLeftRail) 16.dp else 82.dp,
+                            topPadding = dynamicToastTop,
+                            bottomBarClearance = dynamicToastBottom,
                             onActionTriggered = toastActionHandler
                         )
                     }

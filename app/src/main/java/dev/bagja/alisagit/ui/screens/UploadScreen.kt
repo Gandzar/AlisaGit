@@ -402,12 +402,13 @@ fun UploadScreen(
         modifier = modifier
             .fillMaxSize()
             .background(if (tokens.isGlass) Color.Transparent else palette.cream)
+            .imePadding()
             .testTag("upload_screen"),
         contentPadding = PaddingValues(
             start = if (tokens.isCompact) 14.dp else 20.dp,
             end = if (tokens.isCompact) 14.dp else 20.dp,
             top = if (tokens.isCompact) 12.dp else 16.dp,
-            bottom = 48.dp
+            bottom = 96.dp
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {

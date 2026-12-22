@@ -42,6 +42,7 @@ import dev.bagja.alisagit.data.model.*
 import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.navigation.Screen
 import dev.bagja.alisagit.ui.theme.*
+import dev.bagja.alisagit.util.AdaptiveTabKeys
 import dev.bagja.alisagit.util.FastLogProcessor
 import dev.bagja.alisagit.util.IndexedLogDocument
 import dev.bagja.alisagit.util.PublicDownloadsHelper
@@ -222,23 +223,11 @@ fun WorkflowReleaseScreen(
             }
         }
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .testTag("workflows_main_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 150.dp),
-            verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)
-        ) {
-            if (state.operationProgress.isActive) {
-                item(key = "workflows_operation_progress") {
-                    OperationProgressCard(
-                        progress = state.operationProgress,
-                        testTagName = "workflows_operation_progress_card"
-                    )
-                }
-            }
-            item(key = "workflows_header") {
+        val workflowsControlBlock: @Composable () -> Unit = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -310,9 +299,7 @@ fun WorkflowReleaseScreen(
                         )
                     }
                 }
-            }
 
-            item(key = "workflows_repo_selector") {
                 SearchableDropdownField(
                     title = "Pilih Repositori Workflows & Releases",
                     items = repos,
@@ -347,9 +334,7 @@ fun WorkflowReleaseScreen(
                     modifier = Modifier.fillMaxWidth(),
                     testTagName = "workflows_repo_searchable_dropdown"
                 )
-            }
 
-            item(key = "workflows_tabs") {
                 TabRow(
                     selectedTabIndex = selectedTab.coerceIn(0, 3),
                     containerColor = MaterialTheme.colorScheme.surface,
@@ -385,9 +370,7 @@ fun WorkflowReleaseScreen(
                         modifier = Modifier.testTag("workflow_tab_secrets")
                     )
                 }
-            }
 
-            item(key = "workflows_section_strip") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -411,6 +394,46 @@ fun WorkflowReleaseScreen(
                             )
                         },
                         modifier = Modifier.size(32.dp)
+                    )
+                }
+            }
+        }
+
+        AdaptiveControlPanelHost(
+            tabKey = AdaptiveTabKeys.WORKFLOWS,
+            tabTitle = "Workflows & Releases",
+            configState = configState,
+            onPersistPillPosition = { x, y ->
+                coroutineScope.launch {
+                    val latest = repository.dbHelper.configState.value
+                    repository.dbHelper.saveConfig(
+                        latest.copy(floatingPillXFraction = x, floatingPillYFraction = y)
+                    )
+                }
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            controlContent = workflowsControlBlock
+        ) { isOverlayMode ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .testTag("workflows_main_list"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (isOverlayMode) 8.dp else 8.dp, bottom = 150.dp),
+            verticalArrangement = Arrangement.spacedBy(tokens.itemSpacing)
+        ) {
+            if (!isOverlayMode) {
+                item(key = "workflows_inline_controls") {
+                    workflowsControlBlock()
+                }
+            }
+            if (state.operationProgress.isActive) {
+                item(key = "workflows_operation_progress") {
+                    OperationProgressCard(
+                        progress = state.operationProgress,
+                        testTagName = "workflows_operation_progress_card"
                     )
                 }
             }
@@ -572,6 +595,7 @@ fun WorkflowReleaseScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 AttributionFooter()
             }
+        }
         }
     }
 

@@ -432,25 +432,26 @@ private fun ProfileCheckboxRow(
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 2.dp)
+            .padding(vertical = 4.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Checkbox(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = CheckboxDefaults.colors(
-                checkedColor = palette.rose,
-                uncheckedColor = palette.textMuted,
-                checkmarkColor = palette.cream
-            )
-        )
         Text(
             text = label,
             fontSize = 12.sp,
             color = palette.dark,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
+        )
+        androidx.compose.material3.Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = androidx.compose.material3.SwitchDefaults.colors(
+                checkedThumbColor = palette.cream,
+                checkedTrackColor = palette.rose
+            )
         )
     }
 }

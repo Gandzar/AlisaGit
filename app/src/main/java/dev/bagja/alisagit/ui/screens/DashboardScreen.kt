@@ -32,6 +32,7 @@ import dev.bagja.alisagit.data.model.UserProfile
 import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.navigation.Screen
 import dev.bagja.alisagit.ui.theme.*
+import dev.bagja.alisagit.util.AdaptiveTabKeys
 import dev.bagja.alisagit.util.ZipExtractor
 import dev.bagja.alisagit.viewmodel.AppStateViewModel
 import kotlinx.coroutines.launch
@@ -102,69 +103,249 @@ fun DashboardScreen(
         }
     }
 
-    LazyColumn(
+    val dashControlsBlock: @Composable () -> Unit = {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Workspace greeting with Manual Refresh Control
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "ALISAGIT WORKSPACE ⚡",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.rose,
+                        letterSpacing = 1.6.sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Welcome back, ${currentUser?.name ?: currentUser?.login ?: "Developer"}.",
+                        fontFamily = FontFamily.SansSerif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 24.sp,
+                        lineHeight = 30.sp,
+                        color = palette.dark
+                    )
+                }
+                RefreshIconButton(
+                    isRefreshing = isLoadingRepos,
+                    contentDescription = "Refresh Dashboard",
+                    onClick = { manualRefreshRepos() },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("refresh_dashboard_header_btn")
+                )
+            }
+            ThinHighlightText("BY KRUZENLAB - GANDZAR DEVELOPER · Cloud Git Engine siap digunakan.")
+            if (!dashState.syncStatusNote.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                ThinHighlightBadge(
+                    text = dashState.syncStatusNote!!,
+                    badgeColor = palette.rose
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Repositories header + quick sync + search/filter controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Repositori Anda (${repos.size})",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = palette.dark,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            duplicateInitialSource = activeGlobalRepo ?: repos.firstOrNull()
+                            showDuplicateDialog = true
+                        },
+                        shape = RoundedCornerShape(tokens.smallCornerRadius),
+                        border = palette.outlinedActionBorder(palette.border),
+                        colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("dashboard_duplicate_repo_btn")
+                    ) {
+                        Icon(Icons.Default.FileCopy, contentDescription = null, tint = palette.readableInk(palette.rose), modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Gandakan Repo", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                    }
+
+                    IconButton(
+                        onClick = {
+                            toastController.showProgress("Memindai ulang seluruh repositori...", 15)
+                            appViewModel.rescanAllRepositoriesWithSummary(
+                                forceFull = true,
+                                onProgress = { s, p -> toastController.showProgress(s, p) }
+                            ) { summary, err ->
+                                if (err == null) {
+                                    toastController.showSuccess(
+                                        summary?.buildToastMessage("Scan ulang semua tab selesai")
+                                            ?: "Scan ulang semua tab selesai!"
+                                    )
+                                } else {
+                                    toastController.showError(err)
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("dashboard_rescan_all_btn")
+                    ) {
+                        Icon(Icons.Default.ManageSearch, contentDescription = "Scan Ulang Repo", tint = palette.rose, modifier = Modifier.size(19.dp))
+                    }
+
+                    RefreshIconButton(
+                        isRefreshing = isLoadingRepos,
+                        iconSize = 18.dp,
+                        contentDescription = "Refresh Daftar Repositori",
+                        onClick = { manualRefreshRepos() },
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Global Sync & Auto-Refresh Customization Bar
+            Surface(
+                onClick = { showRepoSyncCustomize = !showRepoSyncCustomize },
+                shape = RoundedCornerShape(tokens.smallCornerRadius),
+                color = if (configState.enableGlobalRepoSync) palette.palePink else palette.cardBg,
+                border = BorderStroke(1.dp, if (showRepoSyncCustomize || configState.enableGlobalRepoSync) palette.rose.copy(alpha = 0.55f) else palette.border),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dashboard_repo_sync_bar")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Sync,
+                        contentDescription = null,
+                        tint = if (configState.enableGlobalRepoSync) palette.rose else palette.textMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (activeGlobalRepo != null) {
+                                "Aktif Global: ${activeGlobalRepo?.name}"
+                            } else {
+                                "Ketuk repo di bawah untuk pilih & samakan semua tab"
+                            },
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.dark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Sync Tab: ${if (configState.enableGlobalRepoSync) "ON" else "OFF"} · Auto-Refresh: ${if (configState.enableAutoRefreshOnRepoSelect) "ON" else "OFF"}",
+                            fontSize = 10.sp,
+                            color = palette.textMuted,
+                            maxLines = 1
+                        )
+                    }
+                    Text(
+                        text = if (showRepoSyncCustomize) "Tutup ▲" else "Opsi ▼",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.rose
+                    )
+                }
+            }
+
+            if (showRepoSyncCustomize) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(tokens.cardCornerRadius),
+                    color = palette.cardBg,
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        RepoSyncQuickPanel(
+                            configState = configState,
+                            onUpdateConfig = appViewModel::updateRepoSyncPreferences,
+                            compact = true
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            ListSearchAndFilterBar(
+                searchQuery = repoSearchQuery,
+                onSearchQueryChange = { repoSearchQuery = it },
+                searchPlaceholder = "🔍 Cari nama atau deskripsi repositori...",
+                filterOptions = listOf(
+                    "ALL" to "Semua (${repos.size})",
+                    "PUBLIC" to "Publik ($publicCount)",
+                    "PRIVATE" to "Privat ($privateCount)"
+                ),
+                selectedFilterKey = repoPrivacyFilter,
+                onSelectFilterKey = { repoPrivacyFilter = it },
+                searchTestTag = "dashboard_repo_search_input"
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+
+    AdaptiveControlPanelHost(
+        tabKey = AdaptiveTabKeys.DASHBOARD,
+        tabTitle = "Dashboard & Repositori",
+        configState = configState,
+        onPersistPillPosition = { x, y ->
+            coroutineScope.launch {
+                val latest = repository.dbHelper.configState.value
+                repository.dbHelper.saveConfig(
+                    latest.copy(floatingPillXFraction = x, floatingPillYFraction = y)
+                )
+            }
+        },
         modifier = modifier
             .fillMaxSize()
             .background(if (tokens.isGlass) Color.Transparent else palette.cream)
             .testTag("dashboard_screen"),
+        controlContent = dashControlsBlock
+    ) { isOverlayMode ->
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
         contentPadding = PaddingValues(
             start = if (tokens.isCompact) 14.dp else 20.dp,
             end = if (tokens.isCompact) 14.dp else 20.dp,
-            top = if (tokens.isCompact) 12.dp else 16.dp,
-            bottom = 48.dp
+            top = if (isOverlayMode) 8.dp else if (tokens.isCompact) 12.dp else 16.dp,
+            bottom = 96.dp
         )
     ) {
-        // Workspace greeting with Manual Refresh Control
-        item(key = "dash_header") {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "ALISAGIT WORKSPACE ⚡",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.rose,
-                            letterSpacing = 1.6.sp
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Welcome back, ${currentUser?.name ?: currentUser?.login ?: "Developer"}.",
-                            fontFamily = FontFamily.SansSerif,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 24.sp,
-                            lineHeight = 30.sp,
-                            color = palette.dark
-                        )
-                    }
-                    RefreshIconButton(
-                        isRefreshing = isLoadingRepos,
-                        contentDescription = "Refresh Dashboard",
-                        onClick = { manualRefreshRepos() },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("refresh_dashboard_header_btn")
-                    )
-                }
-                ThinHighlightText("BY KRUZENLAB - GANDZAR DEVELOPER · Cloud Git Engine siap digunakan.")
-                if (!dashState.syncStatusNote.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    ThinHighlightBadge(
-                        text = dashState.syncStatusNote!!,
-                        badgeColor = palette.rose
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OperationProgressCard(
-                    progress = dashState.operationProgress,
-                    modifier = Modifier.padding(bottom = 10.dp),
-                    testTagName = "dashboard_operation_progress_card"
-                )
+        if (!isOverlayMode) {
+            item(key = "dash_inline_controls") {
+                dashControlsBlock()
             }
+        }
+
+        item(key = "dash_progress_card") {
+            OperationProgressCard(
+                progress = dashState.operationProgress,
+                modifier = Modifier.padding(bottom = 10.dp),
+                testTagName = "dashboard_operation_progress_card"
+            )
         }
 
         // Quick Upload Queue Card when staged files exist (from Share/Open With or manual staging)
@@ -472,165 +653,7 @@ fun DashboardScreen(
             }
         }
 
-        // Repositories List with Gandakan Repo, Scan Ulang, Upstream Sync & Safe Deletion
-        item(key = "dash_repo_controls") {
-            Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "Repositori Anda (${repos.size})",
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                color = palette.dark,
-                modifier = Modifier.weight(1f)
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        duplicateInitialSource = activeGlobalRepo ?: repos.firstOrNull()
-                        showDuplicateDialog = true
-                    },
-                    shape = RoundedCornerShape(tokens.smallCornerRadius),
-                    border = palette.outlinedActionBorder(palette.border),
-                    colors = palette.outlinedActionColors(desiredContentColor = palette.dark),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier
-                        .height(34.dp)
-                        .testTag("dashboard_duplicate_repo_btn")
-                ) {
-                    Icon(Icons.Default.FileCopy, contentDescription = null, tint = palette.readableInk(palette.rose), modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Gandakan Repo", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                }
-
-                IconButton(
-                    onClick = {
-                        toastController.showProgress("Memindai ulang seluruh repositori...", 15)
-                        appViewModel.rescanAllRepositoriesWithSummary(
-                            forceFull = true,
-                            onProgress = { s, p -> toastController.showProgress(s, p) }
-                        ) { summary, err ->
-                            if (err == null) {
-                                toastController.showSuccess(
-                                    summary?.buildToastMessage("Scan ulang semua tab selesai")
-                                        ?: "Scan ulang semua tab selesai!"
-                                )
-                            } else {
-                                toastController.showError(err)
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .size(34.dp)
-                        .testTag("dashboard_rescan_all_btn")
-                ) {
-                    Icon(Icons.Default.ManageSearch, contentDescription = "Scan Ulang Repo", tint = palette.rose, modifier = Modifier.size(19.dp))
-                }
-
-                RefreshIconButton(
-                    isRefreshing = isLoadingRepos,
-                    iconSize = 18.dp,
-                    contentDescription = "Refresh Daftar Repositori",
-                    onClick = { manualRefreshRepos() },
-                    modifier = Modifier.size(34.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Global Sync & Auto-Refresh Checkbox Customization Bar
-        Surface(
-            onClick = { showRepoSyncCustomize = !showRepoSyncCustomize },
-            shape = RoundedCornerShape(tokens.smallCornerRadius),
-            color = if (configState.enableGlobalRepoSync) palette.palePink else palette.cardBg,
-            border = BorderStroke(1.dp, if (showRepoSyncCustomize || configState.enableGlobalRepoSync) palette.rose.copy(alpha = 0.55f) else palette.border),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("dashboard_repo_sync_bar")
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Sync,
-                    contentDescription = null,
-                    tint = if (configState.enableGlobalRepoSync) palette.rose else palette.textMuted,
-                    modifier = Modifier.size(16.dp)
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (activeGlobalRepo != null) {
-                            "Aktif Global: ${activeGlobalRepo?.name}"
-                        } else {
-                            "Ketuk repo di bawah untuk pilih & samakan semua tab"
-                        },
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.dark,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Sync Tab: ${if (configState.enableGlobalRepoSync) "ON" else "OFF"} · Auto-Refresh: ${if (configState.enableAutoRefreshOnRepoSelect) "ON" else "OFF"}",
-                        fontSize = 10.sp,
-                        color = palette.textMuted,
-                        maxLines = 1
-                    )
-                }
-                Text(
-                    text = if (showRepoSyncCustomize) "Tutup ▲" else "Checkbox ▼",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.rose
-                )
-            }
-        }
-
-        if (showRepoSyncCustomize) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Surface(
-                shape = RoundedCornerShape(tokens.cardCornerRadius),
-                color = palette.cardBg,
-                border = BorderStroke(1.dp, palette.border),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    RepoSyncQuickPanel(
-                        configState = configState,
-                        onUpdateConfig = appViewModel::updateRepoSyncPreferences,
-                        compact = true
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-                ListSearchAndFilterBar(
-                    searchQuery = repoSearchQuery,
-                    onSearchQueryChange = { repoSearchQuery = it },
-                    searchPlaceholder = "🔍 Cari nama atau deskripsi repositori...",
-                    filterOptions = listOf(
-                        "ALL" to "Semua (${repos.size})",
-                        "PUBLIC" to "Publik ($publicCount)",
-                        "PRIVATE" to "Privat ($privateCount)"
-                    ),
-                    selectedFilterKey = repoPrivacyFilter,
-                    onSelectFilterKey = { repoPrivacyFilter = it },
-                    searchTestTag = "dashboard_repo_search_input"
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-        }
+        // Repository controls moved into dashControlsBlock above for adaptive Edge Notch / Floating Pill support
 
         if (isLoadingRepos && filteredRepos.isNotEmpty()) {
             item(key = "dash_stale_refresh_bar") {
@@ -829,6 +852,7 @@ fun DashboardScreen(
                 AttributionFooter()
             }
         }
+    }
     }
 
     if (repoToDelete != null) {
