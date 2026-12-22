@@ -384,6 +384,7 @@ internal fun CiCdRunDetailDialog(
     val toastController = LocalToastController.current
     val state by appViewModel.cicdState.collectAsState()
     val configState by appViewModel.repository.dbHelper.configState.collectAsState()
+    val saveWithStorage = rememberUniversalStorageSaver(configState)
 
     var detailTab by remember { mutableIntStateOf(0) } // 0: Jobs & Steps, 1: Error Logs, 2: Artifacts & Files
     var previewTextFile by remember { mutableStateOf<Pair<ExtractedArtifactFile, String>?>(null) }
@@ -888,8 +889,13 @@ internal fun CiCdRunDetailDialog(
                                     color = palette.dark
                                 )
                                 ThinHighlightText(
-                                    text = "Klik .apk untuk simpan ke folder Download/ HP; klik .log/.txt untuk baca isi.",
+                                    text = "Klik .apk atau berkas lainnya untuk simpan ke penyimpanan pilihan (Lokal / SD / OTG); klik .log/.txt untuk baca isi.",
                                     color = palette.textMuted
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                DownloadStorageSelectorCard(
+                                    configState = configState,
+                                    compact = true
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -898,32 +904,24 @@ internal fun CiCdRunDetailDialog(
                                         onClick = {
                                             when {
                                                 fileItem.isApk -> {
-                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                                        scope.launch {
-                                                            PublicDownloadsHelper.saveFileToPublicDownloads(
-                                                                context = context,
-                                                                sourceFile = File(fileItem.localCachePath),
-                                                                fileName = fileItem.name,
-                                                                mimeType = "application/vnd.android.package-archive"
-                                                            ).fold(
-                                                                onSuccess = {
-                                                                    appViewModel.registerExtractedArtifactInDownloads(
-                                                                        repoFullName = "$owner/$repoName",
-                                                                        file = fileItem,
-                                                                        runId = run.id
-                                                                    )
-                                                                    toastController.showSuccess("APK ${fileItem.name} disimpan ke Download/ HP & tab Downloads!")
-                                                                },
-                                                                onFailure = { err ->
-                                                                    toastController.showError("Gagal simpan APK: ${err.localizedMessage}")
-                                                                }
-                                                            )
-                                                        }
-                                                    } else {
-                                                        pendingSafExtractedMeta = fileItem
-                                                        pendingSafFile = fileItem.name to File(fileItem.localCachePath)
-                                                        safDocumentLauncher.launch(fileItem.name)
-                                                    }
+                                                    saveWithStorage(
+                                                        PendingStorageSaveRequest(
+                                                            sourceFile = File(fileItem.localCachePath),
+                                                            fileName = fileItem.name,
+                                                            mimeType = "application/vnd.android.package-archive",
+                                                            onSuccess = { dest ->
+                                                                appViewModel.registerExtractedArtifactInDownloads(
+                                                                    repoFullName = "$owner/$repoName",
+                                                                    file = fileItem,
+                                                                    runId = run.id
+                                                                )
+                                                                toastController.showSuccess("APK ${fileItem.name} disimpan ke $dest!")
+                                                            },
+                                                            onError = { msg ->
+                                                                toastController.showInfo(msg)
+                                                            }
+                                                        )
+                                                    )
                                                 }
                                                 fileItem.isTextLike -> {
                                                     scope.launch {
@@ -935,26 +933,19 @@ internal fun CiCdRunDetailDialog(
                                                     }
                                                 }
                                                 else -> {
-                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                                        scope.launch {
-                                                            PublicDownloadsHelper.saveFileToPublicDownloads(
-                                                                context = context,
-                                                                sourceFile = File(fileItem.localCachePath),
-                                                                fileName = fileItem.name
-                                                            ).fold(
-                                                                onSuccess = { path ->
-                                                                    toastController.showSuccess("Disimpan ke $path")
-                                                                },
-                                                                onFailure = { err ->
-                                                                    toastController.showError(err.localizedMessage ?: "Gagal menyimpan berkas")
-                                                                }
-                                                            )
-                                                        }
-                                                    } else {
-                                                        pendingSafExtractedMeta = fileItem
-                                                        pendingSafFile = fileItem.name to File(fileItem.localCachePath)
-                                                        safDocumentLauncher.launch(fileItem.name)
-                                                    }
+                                                    saveWithStorage(
+                                                        PendingStorageSaveRequest(
+                                                            sourceFile = File(fileItem.localCachePath),
+                                                            fileName = fileItem.name,
+                                                            mimeType = PublicDownloadsHelper.guessMimeType(fileItem.name),
+                                                            onSuccess = { dest ->
+                                                                toastController.showSuccess("Disimpan ke $dest!")
+                                                            },
+                                                            onError = { msg ->
+                                                                toastController.showInfo(msg)
+                                                            }
+                                                        )
+                                                    )
                                                 }
                                             }
                                         },

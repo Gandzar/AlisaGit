@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.bagja.alisagit.data.database.AppConfigEntity
 
 /**
  * 3-option dialog shown before loading files larger than 1 MB via GitHub Contents API.
@@ -32,7 +33,8 @@ fun LargeFileChoiceDialog(
     onQuickPreview500Kb: () -> Unit,
     onDownloadAndOpenRaw: () -> Unit,
     onDownloadToDeviceOrCancel: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    configState: AppConfigEntity? = null
 ) {
     Dialog(
         onDismissRequest = { if (!isDownloading) onDismiss() },
@@ -101,6 +103,13 @@ fun LargeFileChoiceDialog(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    if (configState != null) {
+                        DownloadStorageSelectorCard(
+                            configState = configState,
+                            compact = true
+                        )
+                    }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(

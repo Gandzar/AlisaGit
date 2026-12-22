@@ -1182,6 +1182,7 @@ private fun WorkflowRunDetailDialog(
     val repository = appViewModel.repository
 
     val configState by repository.dbHelper.configState.collectAsState()
+    val saveWithStorage = rememberUniversalStorageSaver(configState)
 
     var logsText by remember { mutableStateOf("") }
     var indexedDoc by remember { mutableStateOf(IndexedLogDocument()) }
@@ -1249,7 +1250,12 @@ private fun WorkflowRunDetailDialog(
 
                 if (artifacts.isNotEmpty()) {
                     Text("Artifak Build (${artifacts.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = palette.dark)
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+                    DownloadStorageSelectorCard(
+                        configState = configState,
+                        compact = true,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
                     OperationProgressCard(
                         progress = artifactProgress,
                         modifier = Modifier.padding(bottom = 6.dp)
@@ -1370,22 +1376,23 @@ private fun WorkflowRunDetailDialog(
                                                     }
                                                 ).fold(
                                                     onSuccess = { rec ->
-                                                        var savedPub = false
-                                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                                            savedPub = PublicDownloadsHelper.saveFileToPublicDownloads(
-                                                                context = context,
-                                                                sourceFile = File(rec.localPath),
-                                                                fileName = rec.fileName,
-                                                                mimeType = "application/zip"
-                                                            ).isSuccess
-                                                        }
                                                         downloadingArtifactId = null
                                                         artifactProgress = OperationProgressState()
-                                                        toastController.showSuccess(
-                                                            if (savedPub) "${rec.fileName} (utuh) tersimpan di Download/ HP & Downloads!"
-                                                            else "${rec.fileName} tersimpan di Downloads!"
+                                                        saveWithStorage(
+                                                            PendingStorageSaveRequest(
+                                                                sourceFile = File(rec.localPath),
+                                                                fileName = rec.fileName,
+                                                                mimeType = "application/zip",
+                                                                onSuccess = { dest ->
+                                                                    toastController.showSuccess("${rec.fileName} disimpan ke $dest!")
+                                                                    onOpenDownloadsTab()
+                                                                },
+                                                                onError = { msg ->
+                                                                    toastController.showInfo("${rec.fileName} tersimpan di Downloads ($msg)")
+                                                                    onOpenDownloadsTab()
+                                                                }
+                                                            )
                                                         )
-                                                        onOpenDownloadsTab()
                                                     },
                                                     onFailure = { err ->
                                                         downloadingArtifactId = null

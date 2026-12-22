@@ -38,6 +38,7 @@ import dev.bagja.alisagit.data.model.DownloadRecord
 import dev.bagja.alisagit.ui.components.*
 import dev.bagja.alisagit.ui.navigation.Screen
 import dev.bagja.alisagit.ui.theme.*
+import dev.bagja.alisagit.util.DownloadStorageHelper
 import dev.bagja.alisagit.util.PublicDownloadsHelper
 import dev.bagja.alisagit.util.ZipExtractor
 import dev.bagja.alisagit.viewmodel.AppStateViewModel
@@ -75,6 +76,7 @@ fun DownloadsScreen(
     var busyPublicSaveId by remember { mutableStateOf<Long?>(null) }
     var downloadProgress by remember { mutableStateOf(OperationProgressState()) }
     var pendingInstallRecord by remember { mutableStateOf<DownloadRecord?>(null) }
+    val saveWithStorage = rememberUniversalStorageSaver(configState)
 
     fun launchApkInstaller(record: DownloadRecord) {
         scope.launch {
@@ -255,6 +257,11 @@ fun DownloadsScreen(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
+
+        DownloadStorageSelectorCard(
+            configState = configState,
+            modifier = Modifier.padding(bottom = 10.dp)
+        )
 
         ListSearchAndFilterBar(
             searchQuery = downloadSearchQuery,
@@ -470,33 +477,29 @@ fun DownloadsScreen(
 
                                     OutlinedButton(
                                         onClick = {
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                                scope.launch {
-                                                    busyPublicSaveId = item.id
-                                                    downloadProgress = OperationProgressState(true, "Menyimpan ${item.fileName} ke Download/ HP...", 30)
-                                                    toastController.showProgress("Menyimpan ${item.fileName} ke Download/ HP...", 30)
-                                                    PublicDownloadsHelper.saveFileToPublicDownloads(
-                                                        context = context,
-                                                        sourceFile = File(item.localPath),
-                                                        fileName = item.fileName,
-                                                        mimeType = "application/zip"
-                                                    ).fold(
-                                                        onSuccess = { pubPath ->
-                                                            busyPublicSaveId = null
-                                                            downloadProgress = OperationProgressState()
-                                                            toastController.showSuccess("ZIP utuh disimpan ke $pubPath!")
-                                                        },
-                                                        onFailure = { err ->
-                                                            busyPublicSaveId = null
-                                                            downloadProgress = OperationProgressState()
-                                                            toastController.showError("Gagal simpan ZIP: ${err.localizedMessage}")
-                                                        }
-                                                    )
-                                                }
-                                            } else {
-                                                recordPendingExport = item
-                                                exportDocumentLauncher.launch(item.fileName)
-                                            }
+                                            busyPublicSaveId = item.id
+                                            downloadProgress = OperationProgressState(true, "Menyimpan ${item.fileName}...", 25)
+                                            toastController.showProgress("Menyimpan ${item.fileName}...", 25)
+                                            saveWithStorage(
+                                                PendingStorageSaveRequest(
+                                                    sourceFile = File(item.localPath),
+                                                    fileName = item.fileName,
+                                                    mimeType = "application/zip",
+                                                    onProgress = { pct ->
+                                                        downloadProgress = OperationProgressState(true, "Menyimpan ${item.fileName}...", pct)
+                                                    },
+                                                    onSuccess = { dest ->
+                                                        busyPublicSaveId = null
+                                                        downloadProgress = OperationProgressState()
+                                                        toastController.showSuccess("ZIP utuh disimpan ke $dest!")
+                                                    },
+                                                    onError = { msg ->
+                                                        busyPublicSaveId = null
+                                                        downloadProgress = OperationProgressState()
+                                                        toastController.showInfo(msg)
+                                                    }
+                                                )
+                                            )
                                         },
                                         enabled = busyExtractId == null && busyPublicSaveId == null,
                                         border = palette.outlinedActionBorder(palette.border, enabled = busyExtractId == null && busyPublicSaveId == null),
@@ -518,32 +521,29 @@ fun DownloadsScreen(
                                 } else {
                                     OutlinedButton(
                                         onClick = {
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                                scope.launch {
-                                                    busyPublicSaveId = item.id
-                                                    downloadProgress = OperationProgressState(true, "Menyimpan ${item.fileName} ke HP...", 35)
-                                                    toastController.showProgress("Menyimpan ${item.fileName} ke HP...", 35)
-                                                    PublicDownloadsHelper.saveFileToPublicDownloads(
-                                                        context = context,
-                                                        sourceFile = File(item.localPath),
-                                                        fileName = item.fileName
-                                                    ).fold(
-                                                        onSuccess = { pubPath ->
-                                                            busyPublicSaveId = null
-                                                            downloadProgress = OperationProgressState()
-                                                            toastController.showSuccess("Disimpan langsung ke $pubPath!")
-                                                        },
-                                                        onFailure = { err ->
-                                                            busyPublicSaveId = null
-                                                            downloadProgress = OperationProgressState()
-                                                            toastController.showError("Gagal simpan: ${err.localizedMessage}")
-                                                        }
-                                                    )
-                                                }
-                                            } else {
-                                                recordPendingExport = item
-                                                exportDocumentLauncher.launch(item.fileName)
-                                            }
+                                            busyPublicSaveId = item.id
+                                            downloadProgress = OperationProgressState(true, "Menyimpan ${item.fileName}...", 25)
+                                            toastController.showProgress("Menyimpan ${item.fileName}...", 25)
+                                            saveWithStorage(
+                                                PendingStorageSaveRequest(
+                                                    sourceFile = File(item.localPath),
+                                                    fileName = item.fileName,
+                                                    mimeType = PublicDownloadsHelper.guessMimeType(item.fileName),
+                                                    onProgress = { pct ->
+                                                        downloadProgress = OperationProgressState(true, "Menyimpan ${item.fileName}...", pct)
+                                                    },
+                                                    onSuccess = { dest ->
+                                                        busyPublicSaveId = null
+                                                        downloadProgress = OperationProgressState()
+                                                        toastController.showSuccess("Disimpan ke $dest!")
+                                                    },
+                                                    onError = { msg ->
+                                                        busyPublicSaveId = null
+                                                        downloadProgress = OperationProgressState()
+                                                        toastController.showInfo(msg)
+                                                    }
+                                                )
+                                            )
                                         },
                                         enabled = busyPublicSaveId == null,
                                         border = palette.outlinedActionBorder(palette.border, enabled = busyPublicSaveId == null),

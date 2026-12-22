@@ -100,7 +100,11 @@ data class AppConfigEntity(
     val mainMenuOrderCsv: String = "",
     val previewCacheLimitMb: Int = 100,
     val editorSearchHistoryCsv: String = "",
-    val editorWordWrapDefault: Boolean = true
+    val editorWordWrapDefault: Boolean = true,
+    val enableCustomDownloadStorage: Boolean = false,
+    val downloadStorageMode: String = "SAVED_FOLDER",
+    val customDownloadTreeUri: String = "",
+    val customDownloadLocationLabel: String = ""
 ) {
     val fsVisibleTabKeys: Set<String>
         get() = fsVisibleTabsCsv
@@ -172,7 +176,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
 
     companion object {
         const val DATABASE_NAME = "kruzenlab_backend.db"
-        const val DATABASE_VERSION = 20
+        const val DATABASE_VERSION = 21
         private val gson = Gson()
 
         private const val TABLE_CONFIG = "app_config"
@@ -263,6 +267,10 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         private const val COL_PREVIEW_CACHE_LIMIT_MB = "preview_cache_limit_mb"
         private const val COL_EDITOR_SEARCH_HISTORY_CSV = "editor_search_history_csv"
         private const val COL_EDITOR_WORD_WRAP_DEFAULT = "editor_word_wrap_default"
+        private const val COL_ENABLE_CUSTOM_DL_STORAGE = "enable_custom_download_storage"
+        private const val COL_DL_STORAGE_MODE = "download_storage_mode"
+        private const val COL_CUSTOM_DL_TREE_URI = "custom_download_tree_uri"
+        private const val COL_CUSTOM_DL_LOCATION_LABEL = "custom_download_location_label"
 
         private const val TABLE_ACCOUNTS = "saved_accounts"
         private const val COL_ACC_LOGIN = "login"
@@ -499,7 +507,11 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                 $COL_MAIN_MENU_ORDER_CSV TEXT DEFAULT '',
                 $COL_PREVIEW_CACHE_LIMIT_MB INTEGER DEFAULT 100,
                 $COL_EDITOR_SEARCH_HISTORY_CSV TEXT DEFAULT '',
-                $COL_EDITOR_WORD_WRAP_DEFAULT INTEGER DEFAULT 1
+                $COL_EDITOR_WORD_WRAP_DEFAULT INTEGER DEFAULT 1,
+                $COL_ENABLE_CUSTOM_DL_STORAGE INTEGER DEFAULT 0,
+                $COL_DL_STORAGE_MODE TEXT DEFAULT 'SAVED_FOLDER',
+                $COL_CUSTOM_DL_TREE_URI TEXT DEFAULT '',
+                $COL_CUSTOM_DL_LOCATION_LABEL TEXT DEFAULT ''
             )
             """.trimIndent()
         )
@@ -643,6 +655,10 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_PREVIEW_CACHE_LIMIT_MB, 100)
             put(COL_EDITOR_SEARCH_HISTORY_CSV, "")
             put(COL_EDITOR_WORD_WRAP_DEFAULT, 1)
+            put(COL_ENABLE_CUSTOM_DL_STORAGE, 0)
+            put(COL_DL_STORAGE_MODE, "SAVED_FOLDER")
+            put(COL_CUSTOM_DL_TREE_URI, "")
+            put(COL_CUSTOM_DL_LOCATION_LABEL, "")
         }
         db.insertWithOnConflict(TABLE_CONFIG, null, initialValues, SQLiteDatabase.CONFLICT_IGNORE)
     }
@@ -894,6 +910,12 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             ensureTableColumn(db, TABLE_CONFIG, COL_EDITOR_WORD_WRAP_DEFAULT, "INTEGER DEFAULT 1")
             createWarehouseTable(db)
         }
+        if (oldVersion < 21) {
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_CUSTOM_DL_STORAGE, "INTEGER DEFAULT 0")
+            ensureTableColumn(db, TABLE_CONFIG, COL_DL_STORAGE_MODE, "TEXT DEFAULT 'SAVED_FOLDER'")
+            ensureTableColumn(db, TABLE_CONFIG, COL_CUSTOM_DL_TREE_URI, "TEXT DEFAULT ''")
+            ensureTableColumn(db, TABLE_CONFIG, COL_CUSTOM_DL_LOCATION_LABEL, "TEXT DEFAULT ''")
+        }
     }
 
     private fun android.database.Cursor.getIntOrDefault(col: String, default: Int): Int {
@@ -1031,7 +1053,11 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                     mainMenuOrderCsv = cursor.getStringOrDefault(COL_MAIN_MENU_ORDER_CSV, ""),
                     previewCacheLimitMb = cursor.getIntOrDefault(COL_PREVIEW_CACHE_LIMIT_MB, 100).coerceIn(25, 2048),
                     editorSearchHistoryCsv = cursor.getStringOrDefault(COL_EDITOR_SEARCH_HISTORY_CSV, ""),
-                    editorWordWrapDefault = cursor.getIntOrDefault(COL_EDITOR_WORD_WRAP_DEFAULT, 1) == 1
+                    editorWordWrapDefault = cursor.getIntOrDefault(COL_EDITOR_WORD_WRAP_DEFAULT, 1) == 1,
+                    enableCustomDownloadStorage = cursor.getIntOrDefault(COL_ENABLE_CUSTOM_DL_STORAGE, 0) == 1,
+                    downloadStorageMode = cursor.getStringOrDefault(COL_DL_STORAGE_MODE, "SAVED_FOLDER").ifBlank { "SAVED_FOLDER" },
+                    customDownloadTreeUri = cursor.getStringOrDefault(COL_CUSTOM_DL_TREE_URI, ""),
+                    customDownloadLocationLabel = cursor.getStringOrDefault(COL_CUSTOM_DL_LOCATION_LABEL, "")
                 )
                 _configState.value = entity
             }
@@ -1138,6 +1164,10 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_PREVIEW_CACHE_LIMIT_MB, normalized.previewCacheLimitMb.coerceIn(25, 2048))
             put(COL_EDITOR_SEARCH_HISTORY_CSV, normalized.editorSearchHistoryCsv)
             put(COL_EDITOR_WORD_WRAP_DEFAULT, if (normalized.editorWordWrapDefault) 1 else 0)
+            put(COL_ENABLE_CUSTOM_DL_STORAGE, if (normalized.enableCustomDownloadStorage) 1 else 0)
+            put(COL_DL_STORAGE_MODE, normalized.downloadStorageMode.ifBlank { "SAVED_FOLDER" })
+            put(COL_CUSTOM_DL_TREE_URI, normalized.customDownloadTreeUri)
+            put(COL_CUSTOM_DL_LOCATION_LABEL, normalized.customDownloadLocationLabel)
         }
         val rows = db.update(TABLE_CONFIG, values, "$COL_ID = 1", null)
         if (rows == 0) {

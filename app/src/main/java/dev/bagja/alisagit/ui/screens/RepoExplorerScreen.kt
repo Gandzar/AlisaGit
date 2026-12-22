@@ -71,6 +71,7 @@ fun RepoExplorerScreen(
     val repository = appViewModel.repository
 
     val configState by repository.dbHelper.configState.collectAsState()
+    val saveWithStorage = rememberUniversalStorageSaver(configState)
     val repoWebhooks by repository.dbHelper.repoWebhooks.collectAsState()
     val explorerState by appViewModel.explorerState.collectAsState()
     val uploaderState by appViewModel.uploaderState.collectAsState()
@@ -2154,13 +2155,51 @@ fun RepoExplorerScreen(
                 }
             },
             onDownloadToDeviceOrCancel = {
-                largeFileCandidate = null
-                isDownloadingLargeRaw = false
-                toastController.showInfo("Buka menu titik tiga file → Unduh ke perangkat untuk download penuh.")
+                isDownloadingLargeRaw = true
+                largeRawPercent = 0
+                largeRawDownloadedBytes = 0L
+                coroutineScope.launch {
+                    val dir = SmartCacheManager.getSubDir(context, "export_tmp")
+                    val safeName = lItem.name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                    val tempFile = File(dir, "${lRepo.name}_${safeName}")
+                    SmartCacheManager.streamUrlToCacheFile(
+                        url = rawUrl,
+                        authHeader = authHeader,
+                        targetFile = tempFile,
+                        expectedBytes = lItem.size,
+                        onProgress = { dl, _, pct ->
+                            largeRawDownloadedBytes = dl
+                            largeRawPercent = pct
+                        }
+                    ).fold(
+                        onSuccess = { downloadedFile ->
+                            isDownloadingLargeRaw = false
+                            largeFileCandidate = null
+                            saveWithStorage(
+                                PendingStorageSaveRequest(
+                                    sourceFile = downloadedFile,
+                                    fileName = lItem.name,
+                                    mimeType = dev.bagja.alisagit.util.PublicDownloadsHelper.guessMimeType(lItem.name),
+                                    onSuccess = { dest ->
+                                        toastController.showSuccess("Disimpan ke $dest!")
+                                    },
+                                    onError = { msg ->
+                                        toastController.showInfo(msg)
+                                    }
+                                )
+                            )
+                        },
+                        onFailure = { err ->
+                            isDownloadingLargeRaw = false
+                            toastController.showError(err.localizedMessage ?: "Gagal mengunduh file")
+                        }
+                    )
+                }
             },
             onDismiss = {
                 if (!isDownloadingLargeRaw) largeFileCandidate = null
-            }
+            },
+            configState = configState
         )
     }
 

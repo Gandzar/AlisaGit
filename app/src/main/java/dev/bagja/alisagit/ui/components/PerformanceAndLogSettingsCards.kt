@@ -479,6 +479,13 @@ fun UploadAndAboutSettingsCard(
                 }
             }
         }
+
+        HorizontalDivider(color = palette.border)
+
+        DownloadStorageSelectorCard(
+            configState = configState,
+            compact = false
+        )
     }
 }
 
