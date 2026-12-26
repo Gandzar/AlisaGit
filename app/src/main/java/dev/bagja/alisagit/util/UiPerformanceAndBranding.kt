@@ -82,6 +82,39 @@ enum class EdgeNotchSide(val id: String, val label: String) {
     }
 }
 
+enum class SettingsLayoutMode(val id: String, val label: String, val shortLabel: String, val shortDesc: String) {
+    TAB("TAB", "Mode Tab (Default)", "Tab", "Setiap Master Menu menjadi tab fokus yang bisa digeser"),
+    ACCORDION("ACCORDION", "Mode Daftar Awal", "Daftar", "Daftar kartu vertikal buka/tutup (Accordion klasik)");
+
+    companion object {
+        fun fromId(id: String?): SettingsLayoutMode {
+            return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: TAB
+        }
+    }
+}
+
+enum class SettingsTabPosition(val id: String, val label: String) {
+    TOP("TOP", "Atas"),
+    BOTTOM("BOTTOM", "Bawah");
+
+    companion object {
+        fun fromId(id: String?): SettingsTabPosition {
+            return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: TOP
+        }
+    }
+}
+
+enum class SettingsTabLabelStyle(val id: String, val label: String) {
+    SHORT("SHORT", "Ringkas"),
+    FULL("FULL", "Nama Penuh");
+
+    companion object {
+        fun fromId(id: String?): SettingsTabLabelStyle {
+            return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: SHORT
+        }
+    }
+}
+
 enum class PerformancePreset(
     val id: String,
     val label: String,

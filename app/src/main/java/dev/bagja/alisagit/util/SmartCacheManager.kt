@@ -32,6 +32,7 @@ object SmartCacheManager {
             .followSslRedirects(true)
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
+            .addNetworkInterceptor(BandwidthThrottleInterceptor())
             .addNetworkInterceptor { chain ->
                 val req = chain.request()
                 val host = req.url.host.lowercase(Locale.ROOT)

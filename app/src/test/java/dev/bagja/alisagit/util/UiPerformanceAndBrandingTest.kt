@@ -218,6 +218,95 @@ class UiPerformanceAndBrandingTest {
         val txtMatch = SettingsMasterCatalog.filterCategories("txt")
         assertTrue(txtMatch.any { it.id == "extra_experimental" })
 
+        val tabMatch = SettingsMasterCatalog.filterCategories("accordion")
+        assertTrue(tabMatch.any { it.id == "appearance_layout" })
+
         assertTrue(SettingsMasterCatalog.filterCategories("zzznonexistent").isEmpty())
+    }
+
+    @Test
+    fun settingsLayoutEnums_defaultToTabTopShortAndFallbackSafely() {
+        assertEquals(SettingsLayoutMode.TAB, SettingsLayoutMode.fromId(null))
+        assertEquals(SettingsLayoutMode.TAB, SettingsLayoutMode.fromId(""))
+        assertEquals(SettingsLayoutMode.TAB, SettingsLayoutMode.fromId("unknown"))
+        assertEquals(SettingsLayoutMode.TAB, SettingsLayoutMode.fromId("tab"))
+        assertEquals(SettingsLayoutMode.ACCORDION, SettingsLayoutMode.fromId("accordion"))
+        assertEquals(SettingsLayoutMode.ACCORDION, SettingsLayoutMode.fromId("ACCORDION"))
+
+        assertEquals(SettingsTabPosition.TOP, SettingsTabPosition.fromId(null))
+        assertEquals(SettingsTabPosition.TOP, SettingsTabPosition.fromId("middle"))
+        assertEquals(SettingsTabPosition.BOTTOM, SettingsTabPosition.fromId("bottom"))
+
+        assertEquals(SettingsTabLabelStyle.SHORT, SettingsTabLabelStyle.fromId(null))
+        assertEquals(SettingsTabLabelStyle.SHORT, SettingsTabLabelStyle.fromId("invalid"))
+        assertEquals(SettingsTabLabelStyle.FULL, SettingsTabLabelStyle.fromId("full"))
+
+        val defaultConfig = dev.bagja.alisagit.data.database.AppConfigEntity()
+        assertEquals("TAB", defaultConfig.settingsLayoutMode)
+        assertEquals("TOP", defaultConfig.settingsTabPosition)
+        assertTrue(defaultConfig.settingsTabShowIcons)
+        assertTrue(defaultConfig.settingsTabShowBadges)
+        assertEquals("SHORT", defaultConfig.settingsTabLabelStyle)
+        assertTrue(defaultConfig.settingsTabSwipeEnabled)
+
+        assertEquals(7, SettingsMasterCatalog.categories.size)
+        assertTrue(SettingsMasterCatalog.categories.all { it.shortLabel.isNotBlank() && it.shortLabel.length <= 12 })
+    }
+
+    @Test
+    fun bandwidthLimiter_sliderRoundtripIndependenceAndFormattingWork() {
+        // 10 kbps at left edge, Unlimited at right edge
+        assertEquals(BandwidthLimiter.MIN_LIMIT_KBPS, BandwidthLimiter.sliderToKbps(0f))
+        assertEquals(BandwidthLimiter.UNLIMITED_KBPS, BandwidthLimiter.sliderToKbps(1f))
+        assertEquals(BandwidthLimiter.UNLIMITED_KBPS, BandwidthLimiter.sliderToKbps(0.98f))
+        assertEquals(1f, BandwidthLimiter.kbpsToSlider(BandwidthLimiter.UNLIMITED_KBPS), 0.001f)
+        assertEquals(0f, BandwidthLimiter.kbpsToSlider(10), 0.001f)
+
+        // Normalization
+        assertEquals(BandwidthLimiter.UNLIMITED_KBPS, BandwidthLimiter.normalizeLimitKbps(0))
+        assertEquals(BandwidthLimiter.UNLIMITED_KBPS, BandwidthLimiter.normalizeLimitKbps(-5))
+        assertEquals(BandwidthLimiter.MIN_LIMIT_KBPS, BandwidthLimiter.normalizeLimitKbps(3))
+        assertEquals(BandwidthLimiter.MAX_FINITE_LIMIT_KBPS, BandwidthLimiter.normalizeLimitKbps(500_000))
+
+        // Mid-range roundtrip check
+        val midPresets = listOf(10, 64, 128, 512, 2_000, 10_000, 50_000)
+        midPresets.forEach { preset ->
+            val slider = BandwidthLimiter.kbpsToSlider(preset)
+            val decoded = BandwidthLimiter.sliderToKbps(slider)
+            assertTrue("Expected decoded $decoded close to $preset", kotlin.math.abs(decoded - preset) <= preset * 0.15)
+        }
+
+        // Complete independence between Download and Upload limits
+        BandwidthLimiter.updateDownloadLimit(enabled = true, kbps = 128)
+        BandwidthLimiter.updateUploadLimit(enabled = false, kbps = 512)
+        assertEquals(128, BandwidthLimiter.activeDownloadLimitKbps())
+        assertEquals(BandwidthLimiter.UNLIMITED_KBPS, BandwidthLimiter.activeUploadLimitKbps())
+
+        BandwidthLimiter.updateDownloadLimit(enabled = false, kbps = 128)
+        BandwidthLimiter.updateUploadLimit(enabled = true, kbps = 256)
+        assertEquals(BandwidthLimiter.UNLIMITED_KBPS, BandwidthLimiter.activeDownloadLimitKbps())
+        assertEquals(256, BandwidthLimiter.activeUploadLimitKbps())
+
+        // Reset clean state
+        BandwidthLimiter.updateUploadLimit(enabled = false, kbps = 0)
+        assertEquals(BandwidthLimiter.UNLIMITED_KBPS, BandwidthLimiter.activeUploadLimitKbps())
+
+        // Dual-unit labels
+        assertTrue(BandwidthLimiter.formatBandwidthLabel(0).contains("Unlimited"))
+        assertTrue(BandwidthLimiter.formatBandwidthLabel(10).contains("10 kbps"))
+        assertTrue(BandwidthLimiter.formatBandwidthLabel(10).contains("KB/s"))
+        assertTrue(BandwidthLimiter.formatBandwidthLabel(2_000).contains("2 Mbps"))
+
+        // Search catalog coverage
+        assertTrue(SettingsMasterCatalog.filterCategories("unlimited").any { it.id == "notif_anim_perf" })
+        assertTrue(SettingsMasterCatalog.filterCategories("kbps").any { it.id == "notif_anim_perf" })
+        assertTrue(SettingsMasterCatalog.filterCategories("heap").any { it.id == "notif_anim_perf" })
+
+        val defaultConfig = dev.bagja.alisagit.data.database.AppConfigEntity()
+        assertFalse(defaultConfig.enableFloatingRamDebug)
+        assertFalse(defaultConfig.enableDownloadSpeedLimit)
+        assertFalse(defaultConfig.enableUploadSpeedLimit)
+        assertEquals(0, defaultConfig.downloadSpeedLimitKbps)
+        assertEquals(0, defaultConfig.uploadSpeedLimitKbps)
     }
 }

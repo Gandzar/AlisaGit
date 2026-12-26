@@ -124,7 +124,20 @@ data class AppConfigEntity(
     val edgeNotchYFraction: Float = 0.42f,
     val autoCloseControlPanel: Boolean = true,
     val floatingPillXFraction: Float = 0.82f,
-    val floatingPillYFraction: Float = 0.68f
+    val floatingPillYFraction: Float = 0.68f,
+    val settingsLayoutMode: String = "TAB",
+    val settingsTabPosition: String = "TOP",
+    val settingsTabShowIcons: Boolean = true,
+    val settingsTabShowBadges: Boolean = true,
+    val settingsTabLabelStyle: String = "SHORT",
+    val settingsTabSwipeEnabled: Boolean = true,
+    val enableFloatingRamDebug: Boolean = false,
+    val floatingRamOverlayXFraction: Float = 0.04f,
+    val floatingRamOverlayYFraction: Float = 0.16f,
+    val enableDownloadSpeedLimit: Boolean = false,
+    val downloadSpeedLimitKbps: Int = 0,
+    val enableUploadSpeedLimit: Boolean = false,
+    val uploadSpeedLimitKbps: Int = 0
 ) {
     val fsVisibleTabKeys: Set<String>
         get() = fsVisibleTabsCsv
@@ -196,7 +209,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
 
     companion object {
         const val DATABASE_NAME = "kruzenlab_backend.db"
-        const val DATABASE_VERSION = 22
+        const val DATABASE_VERSION = 24
         private val gson = Gson()
 
         private const val TABLE_CONFIG = "app_config"
@@ -311,6 +324,19 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
         private const val COL_AUTO_CLOSE_CTRL_PANEL = "auto_close_control_panel"
         private const val COL_FLOATING_PILL_X = "floating_pill_x_fraction"
         private const val COL_FLOATING_PILL_Y = "floating_pill_y_fraction"
+        private const val COL_SETTINGS_LAYOUT_MODE = "settings_layout_mode"
+        private const val COL_SETTINGS_TAB_POSITION = "settings_tab_position"
+        private const val COL_SETTINGS_TAB_SHOW_ICONS = "settings_tab_show_icons"
+        private const val COL_SETTINGS_TAB_SHOW_BADGES = "settings_tab_show_badges"
+        private const val COL_SETTINGS_TAB_LABEL_STYLE = "settings_tab_label_style"
+        private const val COL_SETTINGS_TAB_SWIPE_ENABLED = "settings_tab_swipe_enabled"
+        private const val COL_ENABLE_FLOATING_RAM_DEBUG = "enable_floating_ram_debug"
+        private const val COL_FLOATING_RAM_X = "floating_ram_overlay_x_fraction"
+        private const val COL_FLOATING_RAM_Y = "floating_ram_overlay_y_fraction"
+        private const val COL_ENABLE_DL_SPEED_LIMIT = "enable_download_speed_limit"
+        private const val COL_DL_SPEED_LIMIT_KBPS = "download_speed_limit_kbps"
+        private const val COL_ENABLE_UL_SPEED_LIMIT = "enable_upload_speed_limit"
+        private const val COL_UL_SPEED_LIMIT_KBPS = "upload_speed_limit_kbps"
 
         private const val TABLE_ACCOUNTS = "saved_accounts"
         private const val COL_ACC_LOGIN = "login"
@@ -571,7 +597,20 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                 $COL_EDGE_NOTCH_Y_FRACTION REAL DEFAULT 0.42,
                 $COL_AUTO_CLOSE_CTRL_PANEL INTEGER DEFAULT 1,
                 $COL_FLOATING_PILL_X REAL DEFAULT 0.82,
-                $COL_FLOATING_PILL_Y REAL DEFAULT 0.68
+                $COL_FLOATING_PILL_Y REAL DEFAULT 0.68,
+                $COL_SETTINGS_LAYOUT_MODE TEXT DEFAULT 'TAB',
+                $COL_SETTINGS_TAB_POSITION TEXT DEFAULT 'TOP',
+                $COL_SETTINGS_TAB_SHOW_ICONS INTEGER DEFAULT 1,
+                $COL_SETTINGS_TAB_SHOW_BADGES INTEGER DEFAULT 1,
+                $COL_SETTINGS_TAB_LABEL_STYLE TEXT DEFAULT 'SHORT',
+                $COL_SETTINGS_TAB_SWIPE_ENABLED INTEGER DEFAULT 1,
+                $COL_ENABLE_FLOATING_RAM_DEBUG INTEGER DEFAULT 0,
+                $COL_FLOATING_RAM_X REAL DEFAULT 0.04,
+                $COL_FLOATING_RAM_Y REAL DEFAULT 0.16,
+                $COL_ENABLE_DL_SPEED_LIMIT INTEGER DEFAULT 0,
+                $COL_DL_SPEED_LIMIT_KBPS INTEGER DEFAULT 0,
+                $COL_ENABLE_UL_SPEED_LIMIT INTEGER DEFAULT 0,
+                $COL_UL_SPEED_LIMIT_KBPS INTEGER DEFAULT 0
             )
             """.trimIndent()
         )
@@ -739,6 +778,19 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_AUTO_CLOSE_CTRL_PANEL, 1)
             put(COL_FLOATING_PILL_X, 0.82f)
             put(COL_FLOATING_PILL_Y, 0.68f)
+            put(COL_SETTINGS_LAYOUT_MODE, "TAB")
+            put(COL_SETTINGS_TAB_POSITION, "TOP")
+            put(COL_SETTINGS_TAB_SHOW_ICONS, 1)
+            put(COL_SETTINGS_TAB_SHOW_BADGES, 1)
+            put(COL_SETTINGS_TAB_LABEL_STYLE, "SHORT")
+            put(COL_SETTINGS_TAB_SWIPE_ENABLED, 1)
+            put(COL_ENABLE_FLOATING_RAM_DEBUG, 0)
+            put(COL_FLOATING_RAM_X, 0.04f)
+            put(COL_FLOATING_RAM_Y, 0.16f)
+            put(COL_ENABLE_DL_SPEED_LIMIT, 0)
+            put(COL_DL_SPEED_LIMIT_KBPS, 0)
+            put(COL_ENABLE_UL_SPEED_LIMIT, 0)
+            put(COL_UL_SPEED_LIMIT_KBPS, 0)
         }
         db.insertWithOnConflict(TABLE_CONFIG, null, initialValues, SQLiteDatabase.CONFLICT_IGNORE)
     }
@@ -1018,6 +1070,23 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             ensureTableColumn(db, TABLE_CONFIG, COL_FLOATING_PILL_X, "REAL DEFAULT 0.82")
             ensureTableColumn(db, TABLE_CONFIG, COL_FLOATING_PILL_Y, "REAL DEFAULT 0.68")
         }
+        if (oldVersion < 23) {
+            ensureTableColumn(db, TABLE_CONFIG, COL_SETTINGS_LAYOUT_MODE, "TEXT DEFAULT 'TAB'")
+            ensureTableColumn(db, TABLE_CONFIG, COL_SETTINGS_TAB_POSITION, "TEXT DEFAULT 'TOP'")
+            ensureTableColumn(db, TABLE_CONFIG, COL_SETTINGS_TAB_SHOW_ICONS, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_SETTINGS_TAB_SHOW_BADGES, "INTEGER DEFAULT 1")
+            ensureTableColumn(db, TABLE_CONFIG, COL_SETTINGS_TAB_LABEL_STYLE, "TEXT DEFAULT 'SHORT'")
+            ensureTableColumn(db, TABLE_CONFIG, COL_SETTINGS_TAB_SWIPE_ENABLED, "INTEGER DEFAULT 1")
+        }
+        if (oldVersion < 24) {
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_FLOATING_RAM_DEBUG, "INTEGER DEFAULT 0")
+            ensureTableColumn(db, TABLE_CONFIG, COL_FLOATING_RAM_X, "REAL DEFAULT 0.04")
+            ensureTableColumn(db, TABLE_CONFIG, COL_FLOATING_RAM_Y, "REAL DEFAULT 0.16")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_DL_SPEED_LIMIT, "INTEGER DEFAULT 0")
+            ensureTableColumn(db, TABLE_CONFIG, COL_DL_SPEED_LIMIT_KBPS, "INTEGER DEFAULT 0")
+            ensureTableColumn(db, TABLE_CONFIG, COL_ENABLE_UL_SPEED_LIMIT, "INTEGER DEFAULT 0")
+            ensureTableColumn(db, TABLE_CONFIG, COL_UL_SPEED_LIMIT_KBPS, "INTEGER DEFAULT 0")
+        }
     }
 
     private fun android.database.Cursor.getIntOrDefault(col: String, default: Int): Int {
@@ -1185,9 +1254,40 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
                     edgeNotchYFraction = cursor.getFloatOrDefault(COL_EDGE_NOTCH_Y_FRACTION, 0.42f).coerceIn(0.14f, 0.84f),
                     autoCloseControlPanel = cursor.getIntOrDefault(COL_AUTO_CLOSE_CTRL_PANEL, 1) == 1,
                     floatingPillXFraction = cursor.getFloatOrDefault(COL_FLOATING_PILL_X, 0.82f).coerceIn(0.06f, 0.94f),
-                    floatingPillYFraction = cursor.getFloatOrDefault(COL_FLOATING_PILL_Y, 0.68f).coerceIn(0.12f, 0.86f)
+                    floatingPillYFraction = cursor.getFloatOrDefault(COL_FLOATING_PILL_Y, 0.68f).coerceIn(0.12f, 0.86f),
+                    settingsLayoutMode = dev.bagja.alisagit.util.SettingsLayoutMode.fromId(
+                        cursor.getStringOrDefault(COL_SETTINGS_LAYOUT_MODE, "TAB")
+                    ).id,
+                    settingsTabPosition = dev.bagja.alisagit.util.SettingsTabPosition.fromId(
+                        cursor.getStringOrDefault(COL_SETTINGS_TAB_POSITION, "TOP")
+                    ).id,
+                    settingsTabShowIcons = cursor.getIntOrDefault(COL_SETTINGS_TAB_SHOW_ICONS, 1) == 1,
+                    settingsTabShowBadges = cursor.getIntOrDefault(COL_SETTINGS_TAB_SHOW_BADGES, 1) == 1,
+                    settingsTabLabelStyle = dev.bagja.alisagit.util.SettingsTabLabelStyle.fromId(
+                        cursor.getStringOrDefault(COL_SETTINGS_TAB_LABEL_STYLE, "SHORT")
+                    ).id,
+                    settingsTabSwipeEnabled = cursor.getIntOrDefault(COL_SETTINGS_TAB_SWIPE_ENABLED, 1) == 1,
+                    enableFloatingRamDebug = cursor.getIntOrDefault(COL_ENABLE_FLOATING_RAM_DEBUG, 0) == 1,
+                    floatingRamOverlayXFraction = cursor.getFloatOrDefault(COL_FLOATING_RAM_X, 0.04f).coerceIn(0.02f, 0.90f),
+                    floatingRamOverlayYFraction = cursor.getFloatOrDefault(COL_FLOATING_RAM_Y, 0.16f).coerceIn(0.06f, 0.88f),
+                    enableDownloadSpeedLimit = cursor.getIntOrDefault(COL_ENABLE_DL_SPEED_LIMIT, 0) == 1,
+                    downloadSpeedLimitKbps = dev.bagja.alisagit.util.BandwidthLimiter.normalizeLimitKbps(
+                        cursor.getIntOrDefault(COL_DL_SPEED_LIMIT_KBPS, 0)
+                    ),
+                    enableUploadSpeedLimit = cursor.getIntOrDefault(COL_ENABLE_UL_SPEED_LIMIT, 0) == 1,
+                    uploadSpeedLimitKbps = dev.bagja.alisagit.util.BandwidthLimiter.normalizeLimitKbps(
+                        cursor.getIntOrDefault(COL_UL_SPEED_LIMIT_KBPS, 0)
+                    )
                 )
                 _configState.value = entity
+                dev.bagja.alisagit.util.BandwidthLimiter.updateDownloadLimit(
+                    enabled = entity.enableDownloadSpeedLimit,
+                    kbps = entity.downloadSpeedLimitKbps
+                )
+                dev.bagja.alisagit.util.BandwidthLimiter.updateUploadLimit(
+                    enabled = entity.enableUploadSpeedLimit,
+                    kbps = entity.uploadSpeedLimitKbps
+                )
             }
             cursor.close()
         } catch (_: Exception) {}
@@ -1316,16 +1416,42 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_N
             put(COL_AUTO_CLOSE_CTRL_PANEL, if (normalized.autoCloseControlPanel) 1 else 0)
             put(COL_FLOATING_PILL_X, normalized.floatingPillXFraction.coerceIn(0.06f, 0.94f))
             put(COL_FLOATING_PILL_Y, normalized.floatingPillYFraction.coerceIn(0.12f, 0.86f))
+            put(COL_SETTINGS_LAYOUT_MODE, dev.bagja.alisagit.util.SettingsLayoutMode.fromId(normalized.settingsLayoutMode).id)
+            put(COL_SETTINGS_TAB_POSITION, dev.bagja.alisagit.util.SettingsTabPosition.fromId(normalized.settingsTabPosition).id)
+            put(COL_SETTINGS_TAB_SHOW_ICONS, if (normalized.settingsTabShowIcons) 1 else 0)
+            put(COL_SETTINGS_TAB_SHOW_BADGES, if (normalized.settingsTabShowBadges) 1 else 0)
+            put(COL_SETTINGS_TAB_LABEL_STYLE, dev.bagja.alisagit.util.SettingsTabLabelStyle.fromId(normalized.settingsTabLabelStyle).id)
+            put(COL_SETTINGS_TAB_SWIPE_ENABLED, if (normalized.settingsTabSwipeEnabled) 1 else 0)
+            put(COL_ENABLE_FLOATING_RAM_DEBUG, if (normalized.enableFloatingRamDebug) 1 else 0)
+            put(COL_FLOATING_RAM_X, normalized.floatingRamOverlayXFraction.coerceIn(0.02f, 0.90f))
+            put(COL_FLOATING_RAM_Y, normalized.floatingRamOverlayYFraction.coerceIn(0.06f, 0.88f))
+            val dlNorm = dev.bagja.alisagit.util.BandwidthLimiter.normalizeLimitKbps(normalized.downloadSpeedLimitKbps)
+            val ulNorm = dev.bagja.alisagit.util.BandwidthLimiter.normalizeLimitKbps(normalized.uploadSpeedLimitKbps)
+            put(COL_ENABLE_DL_SPEED_LIMIT, if (normalized.enableDownloadSpeedLimit) 1 else 0)
+            put(COL_DL_SPEED_LIMIT_KBPS, dlNorm)
+            put(COL_ENABLE_UL_SPEED_LIMIT, if (normalized.enableUploadSpeedLimit) 1 else 0)
+            put(COL_UL_SPEED_LIMIT_KBPS, ulNorm)
         }
         val rows = db.update(TABLE_CONFIG, values, "$COL_ID = 1", null)
         if (rows == 0) {
             values.put(COL_ID, 1)
             db.insertWithOnConflict(TABLE_CONFIG, null, values, SQLiteDatabase.CONFLICT_REPLACE)
         }
-        _configState.value = normalized.copy(
+        val committed = normalized.copy(
+            downloadSpeedLimitKbps = dev.bagja.alisagit.util.BandwidthLimiter.normalizeLimitKbps(normalized.downloadSpeedLimitKbps),
+            uploadSpeedLimitKbps = dev.bagja.alisagit.util.BandwidthLimiter.normalizeLimitKbps(normalized.uploadSpeedLimitKbps),
             portraitProfile = normalized.portraitProfile.sanitized(),
             landscapeProfile = normalized.landscapeProfile.sanitized(),
             recentTabsCache = if (normalized.landscapeProfile.sanitized().persistRecentTabsCache) normalized.recentTabsCache else emptyList()
+        )
+        _configState.value = committed
+        dev.bagja.alisagit.util.BandwidthLimiter.updateDownloadLimit(
+            enabled = committed.enableDownloadSpeedLimit,
+            kbps = committed.downloadSpeedLimitKbps
+        )
+        dev.bagja.alisagit.util.BandwidthLimiter.updateUploadLimit(
+            enabled = committed.enableUploadSpeedLimit,
+            kbps = committed.uploadSpeedLimitKbps
         )
     }
 

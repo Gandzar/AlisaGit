@@ -57,6 +57,7 @@ import dev.bagja.alisagit.ui.components.AlisaGitBottomNavBar
 import dev.bagja.alisagit.ui.components.AlisaGitNavigationRail
 import dev.bagja.alisagit.ui.components.AlisaGitTopAppBar
 import dev.bagja.alisagit.ui.components.FloatingFullScreenMenuButton
+import dev.bagja.alisagit.ui.components.FloatingRamDebugOverlay
 import dev.bagja.alisagit.ui.components.LandscapeSplitWorkspaceHost
 import dev.bagja.alisagit.ui.components.LocalToastActionHandler
 import dev.bagja.alisagit.ui.components.LocalToastConfig
@@ -278,6 +279,22 @@ class MainActivity : ComponentActivity() {
                     paused = showMenuSheet || showWarehouseSheet || showCustomizationSheet || isAdaptiveOverlayOpen || showExitConfirmDialog || showCacheWarningDialog,
                     resetKey = currentScreen.route
                 )
+
+                LaunchedEffect(
+                    appConfig.enableDownloadSpeedLimit,
+                    appConfig.downloadSpeedLimitKbps,
+                    appConfig.enableUploadSpeedLimit,
+                    appConfig.uploadSpeedLimitKbps
+                ) {
+                    dev.bagja.alisagit.util.BandwidthLimiter.updateDownloadLimit(
+                        enabled = appConfig.enableDownloadSpeedLimit,
+                        kbps = appConfig.downloadSpeedLimitKbps
+                    )
+                    dev.bagja.alisagit.util.BandwidthLimiter.updateUploadLimit(
+                        enabled = appConfig.enableUploadSpeedLimit,
+                        kbps = appConfig.uploadSpeedLimitKbps
+                    )
+                }
 
                 // Clean CI/CD artifact cache when leaving CI/CD Monitor & run cooldown-guarded tab auto-refresh
                 LaunchedEffect(currentScreen) {
@@ -967,6 +984,29 @@ class MainActivity : ComponentActivity() {
                         } else {
                             20.dp
                         }
+                        FloatingRamDebugOverlay(
+                            visible = appConfig.enableFloatingRamDebug,
+                            savedXFraction = appConfig.floatingRamOverlayXFraction,
+                            savedYFraction = appConfig.floatingRamOverlayYFraction,
+                            onPositionChanged = { x, y ->
+                                lifecycleScope.launch {
+                                    val latest = repository.dbHelper.configState.value
+                                    repository.dbHelper.saveConfig(
+                                        latest.copy(
+                                            floatingRamOverlayXFraction = x,
+                                            floatingRamOverlayYFraction = y
+                                        )
+                                    )
+                                }
+                            },
+                            onDismissSwitch = {
+                                lifecycleScope.launch {
+                                    val latest = repository.dbHelper.configState.value
+                                    repository.dbHelper.saveConfig(latest.copy(enableFloatingRamDebug = false))
+                                }
+                            }
+                        )
+
                         ToastHost(
                             controller = toastController,
                             configState = appConfig,

@@ -59,6 +59,7 @@ object TurboDownloadEngine {
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
+            .addNetworkInterceptor(BandwidthThrottleInterceptor())
             .addNetworkInterceptor { chain ->
                 val req = chain.request()
                 val host = req.url.host.lowercase(Locale.ROOT)

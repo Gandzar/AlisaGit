@@ -402,6 +402,7 @@ interface GitHubApiService {
 
             return OkHttpClient.Builder()
                 .addInterceptor(logging)
+                .addNetworkInterceptor(dev.bagja.alisagit.util.BandwidthThrottleInterceptor())
                 .addInterceptor { chain ->
                     val original = chain.request()
                     val isGitHubHost = original.url.host.endsWith("github.com", ignoreCase = true) ||

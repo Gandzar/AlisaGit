@@ -1,19 +1,28 @@
 package dev.bagja.alisagit.ui.screens.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -41,7 +50,10 @@ import dev.bagja.alisagit.ui.navigation.Screen
 import dev.bagja.alisagit.ui.theme.*
 import dev.bagja.alisagit.util.ControlPanelMode
 import dev.bagja.alisagit.util.MasterSettingsCategoryDef
+import dev.bagja.alisagit.util.SettingsLayoutMode
 import dev.bagja.alisagit.util.SettingsMasterCatalog
+import dev.bagja.alisagit.util.SettingsTabLabelStyle
+import dev.bagja.alisagit.util.SettingsTabPosition
 import dev.bagja.alisagit.util.SmartCacheManager
 import dev.bagja.alisagit.viewmodel.AppStateViewModel
 import kotlinx.coroutines.Dispatchers
@@ -94,12 +106,21 @@ fun SettingsHubScreen(
         }
     }
 
+    val allCategories = SettingsMasterCatalog.categories
     val filteredCategories = remember(searchQuery) {
         SettingsMasterCatalog.filterCategories(searchQuery)
     }
 
-    // Auto-expand matched categories when actively searching
+    val layoutMode = SettingsLayoutMode.fromId(configState.settingsLayoutMode)
+    val tabPosition = SettingsTabPosition.fromId(configState.settingsTabPosition)
+    val tabLabelStyle = SettingsTabLabelStyle.fromId(configState.settingsTabLabelStyle)
     val isSearching = searchQuery.isNotBlank()
+
+    var activeTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    val clampedTabIndex = activeTabIndex.coerceIn(0, (allCategories.size - 1).coerceAtLeast(0))
+    val tabScrollState = rememberScrollState()
+    val accordionScrollState = rememberScrollState()
+    val searchScrollState = rememberScrollState()
 
     fun iconForCategory(id: String): ImageVector = when (id) {
         "account_session" -> Icons.Rounded.Key
@@ -143,125 +164,118 @@ fun SettingsHubScreen(
         else -> null to false
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(if (tokens.isGlass) Color.Transparent else palette.cream)
-            .verticalScroll(rememberScrollState())
-            .imePadding()
-            .padding(
-                start = if (tokens.isCompact) 14.dp else 18.dp,
-                end = if (tokens.isCompact) 14.dp else 18.dp,
-                top = 14.dp,
-                bottom = 96.dp
-            )
-            .testTag("settings_hub_screen"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // Header row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "PENGATURAN & CONTROL CENTER",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.rose,
-                    letterSpacing = 1.4.sp
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Setelan ${perf.appName}",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.dark,
-                    maxLines = 2
-                )
-                ThinHighlightText(
-                    text = "BY KRUZENLAB - GANDZAR DEVELOPER · Hierarki 2 tingkat dengan Switch real-time.",
-                    color = palette.textMuted
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                RefreshIconButton(
-                    isRefreshing = false,
-                    contentDescription = "Sinkronkan SQLite Backend",
-                    onClick = {
-                        repository.dbHelper.refreshAllSynchronously()
-                        toastController.showSuccess("Status sesi & SQLite backend disinkronkan")
-                    },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("refresh_settings_header_btn")
-                )
-                IconButton(
-                    onClick = { onNavigate(Screen.Dashboard) },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("settings_hub_to_dashboard_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Kembali ke Dashboard",
-                        tint = palette.dark
-                    )
-                }
-            }
-        }
+    val horizontalPadding = if (tokens.isCompact) 14.dp else 18.dp
+    val showTabLayout = !isSearching && layoutMode == SettingsLayoutMode.TAB
 
-        // Top Search Bar Pencarian Setelan
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { Text("Cari setelan (mis. FPS, poni, 401, SD card, toast...)", fontSize = 12.5.sp) },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Cari Setelan", tint = palette.rose) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Hapus Pencarian", tint = palette.textMuted)
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(tokens.cardCornerRadius),
+    @Composable
+    fun HeaderAndSearchBlock(includeOuterHorizontalPadding: Boolean) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("settings_search_input")
-        )
-
-        if (filteredCategories.isEmpty()) {
-            SettingsSectionCard {
-                Text(
-                    text = "Tidak ada setelan yang cocok dengan \"$searchQuery\".",
-                    fontSize = 13.sp,
-                    color = palette.textMuted
-                )
-            }
-        }
-
-        // 2-Level Master Menu Accordion Cards (Anti-Truncation Title + Badge Below Title + Option Count)
-        filteredCategories.forEach { category ->
-            val isExpanded = isSearching || category.id in expandedCategoryIds
-            val (badgeText, isAlertBadge) = badgeForCategory(category.id)
-
-            MasterCategoryCard(
-                category = category,
-                icon = iconForCategory(category.id),
-                badgeText = badgeText,
-                isAlertBadge = isAlertBadge,
-                isExpanded = isExpanded,
-                onToggleExpand = {
-                    expandedCategoryIds = if (category.id in expandedCategoryIds) {
-                        expandedCategoryIds - category.id
+                .then(
+                    if (includeOuterHorizontalPadding) {
+                        Modifier.padding(horizontal = horizontalPadding, vertical = 12.dp)
                     } else {
-                        expandedCategoryIds + category.id
+                        Modifier
+                    }
+                ),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Header row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "PENGATURAN & CONTROL CENTER",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.rose,
+                        letterSpacing = 1.4.sp
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Setelan ${perf.appName}",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.dark,
+                        maxLines = 2
+                    )
+                    ThinHighlightText(
+                        text = if (layoutMode == SettingsLayoutMode.TAB) {
+                            "BY KRUZENLAB - GANDZAR DEVELOPER · Mode Tab (${tabPosition.label}) aktif."
+                        } else {
+                            "BY KRUZENLAB - GANDZAR DEVELOPER · Mode Daftar/Accordion awal aktif."
+                        },
+                        color = palette.textMuted
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    RefreshIconButton(
+                        isRefreshing = false,
+                        contentDescription = "Sinkronkan SQLite Backend",
+                        onClick = {
+                            repository.dbHelper.refreshAllSynchronously()
+                            toastController.showSuccess("Status sesi & SQLite backend disinkronkan")
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("refresh_settings_header_btn")
+                    )
+                    IconButton(
+                        onClick = { onNavigate(Screen.Dashboard) },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_hub_to_dashboard_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Kembali ke Dashboard",
+                            tint = palette.dark
+                        )
                     }
                 }
-            ) {
-                when (category.id) {
+            }
+
+            // Quick Header Switch: Mode Tab (Default) <-> Daftar Awal (Accordion)
+            SettingsHeaderLayoutToggleBar(
+                currentMode = layoutMode,
+                tabPosition = tabPosition,
+                onSelectMode = { nextMode ->
+                    if (nextMode != layoutMode) {
+                        updateConfigImmediate { it.copy(settingsLayoutMode = nextMode.id) }
+                        toastController.showSuccess("Tata letak Pengaturan: ${nextMode.label}")
+                    }
+                }
+            )
+
+            // Top Search Bar Pencarian Setelan
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Cari setelan (mis. FPS, poni, 401, tab, SD card...)", fontSize = 12.5.sp) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Cari Setelan", tint = palette.rose) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Hapus Pencarian", tint = palette.textMuted)
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(tokens.cardCornerRadius),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_search_input")
+            )
+        }
+    }
+
+    @Composable
+    fun RenderMasterCategoryContent(categoryId: String) {
+        when (categoryId) {
                     "account_session" -> {
                         SettingsSubRouteRow(
                             title = "Kustomisasi Kredensial & Sesi",
@@ -313,6 +327,11 @@ fun SettingsHubScreen(
                     }
 
                     "appearance_layout" -> {
+                        SettingsHubLayoutCustomizationCard(
+                            configState = configState,
+                            onUpdateConfig = ::updateConfigImmediate
+                        )
+                        HorizontalDivider(color = palette.border)
                         SettingsSubRouteRow(
                             title = "Tema & Tampilan UI (GLASS_DARK / Nexora)",
                             subtitle = "Palet tonal dark, skala teks, warna hex, profil Portrait/Landscape & Full-Screen",
@@ -366,6 +385,16 @@ fun SettingsHubScreen(
                         )
                         HorizontalDivider(color = palette.border)
                         TurboDownloadSettingsSection(
+                            configState = configState,
+                            onUpdateConfig = ::updateConfigImmediate
+                        )
+                        HorizontalDivider(color = palette.border)
+                        BandwidthLimiterSettingsSection(
+                            configState = configState,
+                            onUpdateConfig = ::updateConfigImmediate
+                        )
+                        HorizontalDivider(color = palette.border)
+                        FloatingRamDebugSettingsSection(
                             configState = configState,
                             onUpdateConfig = ::updateConfigImmediate
                         )
@@ -556,11 +585,319 @@ fun SettingsHubScreen(
                             onClick = { onNavigate(Screen.SettingsCredentials) }
                         )
                     }
+        }
+    }
+
+    @Composable
+    fun TabBarSlot(position: SettingsTabPosition) {
+        SettingsMasterTabBar(
+            categories = allCategories,
+            selectedIndex = clampedTabIndex,
+            position = position,
+            showIcons = configState.settingsTabShowIcons,
+            showBadges = configState.settingsTabShowBadges,
+            labelStyle = tabLabelStyle,
+            iconForCategory = ::iconForCategory,
+            badgeForCategory = ::badgeForCategory,
+            onSelectTab = { index ->
+                if (index != clampedTabIndex) {
+                    activeTabIndex = index
+                    if (position == SettingsTabPosition.BOTTOM && tabScrollState.value > 0) {
+                        scope.launch { tabScrollState.animateScrollTo(0) }
+                    }
+                }
+            }
+        )
+    }
+
+    @Composable
+    fun ActiveTabPageCard() {
+        val swipeModifier = if (configState.settingsTabSwipeEnabled) {
+            Modifier.pointerInput(clampedTabIndex, allCategories.size) {
+                val triggerPx = 88.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var totalDx = 0f
+                    var totalDy = 0f
+                    var triggered = false
+                    var pointer = down
+                    while (pointer.pressed) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        val dx = change.position.x - change.previousPosition.x
+                        val dy = change.position.y - change.previousPosition.y
+                        totalDx += dx
+                        totalDy += dy
+                        if (!triggered && abs(totalDx) > triggerPx && abs(totalDx) > abs(totalDy) * 1.55f) {
+                            triggered = true
+                            change.consume()
+                            if (totalDx < 0f && clampedTabIndex < allCategories.lastIndex) {
+                                activeTabIndex = clampedTabIndex + 1
+                            } else if (totalDx > 0f && clampedTabIndex > 0) {
+                                activeTabIndex = clampedTabIndex - 1
+                            }
+                        }
+                        pointer = change
+                    }
+                }
+            }
+        } else {
+            Modifier
+        }
+
+        AnimatedContent(
+            targetState = clampedTabIndex,
+            transitionSpec = {
+                val animMs = perf.scaledDurationMs(220)
+                if (animMs <= 0) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                } else {
+                    val forward = targetState > initialState
+                    (slideInHorizontally(tween(animMs)) { w -> if (forward) w / 4 else -w / 4 } +
+                        fadeIn(tween(animMs))) togetherWith
+                        (slideOutHorizontally(tween(animMs)) { w -> if (forward) -w / 4 else w / 4 } +
+                            fadeOut(tween(animMs / 2)))
+                }
+            },
+            label = "settings_tab_content_transition",
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(swipeModifier)
+                .testTag("settings_master_pager")
+        ) { pageIndex ->
+            val category = allCategories[pageIndex]
+            val (badgeText, isAlertBadge) = badgeForCategory(category.id)
+
+            Surface(
+                shape = RoundedCornerShape(tokens.cardCornerRadius),
+                color = palette.cardBg,
+                border = BorderStroke(1.25.dp, palette.rose.copy(alpha = 0.40f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_tab_page_${category.id}")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(tokens.smallCornerRadius))
+                                .background(palette.rose),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = iconForCategory(category.id),
+                                contentDescription = null,
+                                tint = palette.cream,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = category.title,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.dark,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 19.sp
+                            )
+                            Text(
+                                text = category.subtitle,
+                                fontSize = 11.5.sp,
+                                color = palette.textMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 15.sp
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(top = 2.dp)
+                            ) {
+                                ThinHighlightBadge(
+                                    text = "${category.optionCount} opsi",
+                                    badgeColor = palette.textMuted
+                                )
+                                if (!badgeText.isNullOrBlank()) {
+                                    ThinHighlightBadge(
+                                        text = badgeText,
+                                        badgeColor = if (isAlertBadge) palette.error else palette.rose
+                                    )
+                                }
+                                ThinHighlightBadge(
+                                    text = "Tab ${pageIndex + 1}/${allCategories.size}",
+                                    badgeColor = palette.rose
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = palette.border)
+                    RenderMasterCategoryContent(category.id)
                 }
             }
         }
+    }
 
-        AttributionFooter()
+    if (showTabLayout) {
+        if (tabPosition == SettingsTabPosition.TOP) {
+            // Single seamless vertical scroll covering Header + Search + Top TabBar + Tab Content + Footer
+            Column(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(if (tokens.isGlass) Color.Transparent else palette.cream)
+                    .verticalScroll(tabScrollState)
+                    .imePadding()
+                    .padding(bottom = 96.dp)
+                    .testTag("settings_hub_screen"),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                HeaderAndSearchBlock(includeOuterHorizontalPadding = true)
+                TabBarSlot(position = SettingsTabPosition.TOP)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = horizontalPadding),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ActiveTabPageCard()
+                    AttributionFooter()
+                }
+            }
+        } else {
+            // Bottom Tab Bar anchored cleanly above app NavigationBar; entire upper flow scrolls smoothly
+            Column(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(if (tokens.isGlass) Color.Transparent else palette.cream)
+                    .imePadding()
+                    .testTag("settings_hub_screen")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(tabScrollState)
+                        .padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HeaderAndSearchBlock(includeOuterHorizontalPadding = true)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPadding),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ActiveTabPageCard()
+                        AttributionFooter()
+                    }
+                }
+
+                TabBarSlot(position = SettingsTabPosition.BOTTOM)
+            }
+        }
+    } else {
+        // Original Accordion Mode (preserved 100%) AND Unified Search Results Mode
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(if (tokens.isGlass) Color.Transparent else palette.cream)
+                .verticalScroll(if (isSearching) searchScrollState else accordionScrollState)
+                .imePadding()
+                .padding(
+                    start = horizontalPadding,
+                    end = horizontalPadding,
+                    top = 12.dp,
+                    bottom = 96.dp
+                )
+                .testTag("settings_hub_screen"),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            HeaderAndSearchBlock(includeOuterHorizontalPadding = false)
+
+            if (isSearching) {
+                Surface(
+                    shape = RoundedCornerShape(tokens.smallCornerRadius),
+                    color = palette.palePink.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, palette.rose.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_search_summary_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${filteredCategories.size} kategori cocok untuk \"$searchQuery\"",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.dark,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        TextButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("Reset", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.rose)
+                        }
+                    }
+                }
+            }
+
+            if (filteredCategories.isEmpty()) {
+                SettingsSectionCard {
+                    Text(
+                        text = "Tidak ada setelan yang cocok dengan \"$searchQuery\".",
+                        fontSize = 13.sp,
+                        color = palette.textMuted
+                    )
+                }
+            }
+
+            filteredCategories.forEach { category ->
+                val isExpanded = isSearching || category.id in expandedCategoryIds
+                val (badgeText, isAlertBadge) = badgeForCategory(category.id)
+
+                MasterCategoryCard(
+                    category = category,
+                    icon = iconForCategory(category.id),
+                    badgeText = badgeText,
+                    isAlertBadge = isAlertBadge,
+                    isExpanded = isExpanded,
+                    onToggleExpand = {
+                        expandedCategoryIds = if (category.id in expandedCategoryIds) {
+                            expandedCategoryIds - category.id
+                        } else {
+                            expandedCategoryIds + category.id
+                        }
+                    }
+                ) {
+                    RenderMasterCategoryContent(category.id)
+                }
+            }
+
+            AttributionFooter()
+        }
     }
 
     if (showSettingsWarehouseSheet) {
